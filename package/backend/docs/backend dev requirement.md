@@ -16,6 +16,7 @@
 2. 由系统根据用户配置的规则自动提交
 3. 用户手动提交
 
+
 ### MCP
 查询权限包括进行搜索，因此拥有查询权限的MCP允许使用搜索功能
 
@@ -48,10 +49,22 @@
 
 由于各个模型会有不同的资源文件，例如标签模型可能会提供csv，txt等，因此当用户选中一个受支持的模型并且下载时，将所有的文件放进model/<模型名>目录中
 
-需要支持的模型引擎有llama.cpp以及onnxruntime.dll，这两个文件会位于exe可执行文件的resources目录内
+需要支持的模型引擎有llama.cpp以及onnxruntime.dll，这两个文件会位于exe可执行文件目录的dependence子目录内
 
 模型的下载源为hugging face，因此可以直接写死在模型驱动的下载相关部分里
 
+目前只需要支持下列模型：
+1. 标签模型：RAM++，RAM++ INT8，PixAI Tagger v1.0，AnimeTIMM ConvFormer-S36
+2. 图索引：SigLIP 2 Base/16-224，SigLIP 2 Base，SigLIP 2 Large
+
+### bubble tea
+项目使用bubble tea tui作为服务端的终端，默认为tui启动，如果没有tui环境或者使用--no_tui，那么则以常规的终端模式启动，并展示日志
+
+由你完成：在阶段6.2你需要在对应的目录为项目设计一个漂亮美观的字符画并将其放在bubble tea tui中作为展示，bubble tea tui要精致、美观且易用，你无需实现任何实际的功能，相关功能直接留空在后端开发阶段填入功能
+
+
+### 前端构建
+后端会自动代理前端，前端的构建产物会放在exe可执行文件目录的frontend子目录内，如果有任何错误那么转为api模式
 
 
 ### 文档撰写

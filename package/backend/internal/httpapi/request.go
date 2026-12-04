@@ -104,13 +104,18 @@ func (s *server) result(w http.ResponseWriter, r *http.Request, value any, err e
 }
 
 type errorDetail struct {
-	Code    string  `json:"code"`
-	Message string  `json:"message"`
-	Field   *string `json:"field"`
-	RetryIn *int    `json:"retryIn"`
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Field    *string  `json:"field"`
+	RetryIn  *int     `json:"retryIn"`
+	Problems []string `json:"problems,omitzero"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message, field string) {
+	writeErrorProblems(w, status, code, message, field, nil)
+}
+
+func writeErrorProblems(w http.ResponseWriter, status int, code, message, field string, problems []string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -120,7 +125,7 @@ func writeError(w http.ResponseWriter, status int, code, message, field string) 
 	}
 	_ = json.MarshalWrite(w, struct {
 		Error errorDetail `json:"error"`
-	}{errorDetail{Code: code, Message: message, Field: key}})
+	}{errorDetail{Code: code, Message: message, Field: key, Problems: problems}})
 }
 
 func (s *server) failure(w http.ResponseWriter, err error) {
@@ -163,6 +168,11 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	default:
 		s.log.Error("request failed", "error", err)
 		writeError(w, 500, "internal", "Internal server error.", "")
+		return
+	}
+	var validation interface{ Problems() []string }
+	if errors.As(err, &validation) {
+		writeErrorProblems(w, status, code, err.Error(), key, validation.Problems())
 		return
 	}
 	writeError(w, status, code, err.Error(), key)

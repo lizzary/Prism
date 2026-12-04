@@ -143,7 +143,7 @@ func (a *application) closeGallery(ctx context.Context) error {
 		return err
 	}
 	a.resources.Ingest.Wait()
-	err := errors.Join(a.resources.Gallery.CloseFiles(), a.session.Close(ctx))
+	err := errors.Join(a.resources.Jobs.Close(), a.resources.Gallery.CloseFiles(), a.session.Close(ctx))
 	a.resources = nil
 	a.session = nil
 	return err

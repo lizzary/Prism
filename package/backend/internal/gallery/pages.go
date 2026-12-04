@@ -117,7 +117,8 @@ func (g *Service) Page(ctx context.Context, id string, since int64) (any, error)
 	return result, err
 }
 
-func naturalCmp(a, b string) int {
+// CompareNames orders gallery names case-insensitively, comparing digit runs numerically.
+func CompareNames(a, b string) int {
 	a, b = strings.ToLower(a), strings.ToLower(b)
 	for len(a) > 0 && len(b) > 0 {
 		if digit(a[0]) && digit(b[0]) {
@@ -213,7 +214,7 @@ func browseComparison(view jsontext.Value, active *ColorConfig) func(a, b FileRo
 		if n != 0 {
 			return n
 		}
-		if n = naturalCmp(a.Name, b.Name); n != 0 {
+		if n = CompareNames(a.Name, b.Name); n != 0 {
 			return n
 		}
 		return strings.Compare(a.ID, b.ID)

@@ -35,7 +35,7 @@ func RenameWithin(root *os.Root, old, new string) error {
 		if _, ok := pinned[path]; ok {
 			return nil
 		}
-		name, err := windows.UTF16PtrFromString(path)
+		name, err := windows.UTF16PtrFromString(extendedPath(path))
 		if err != nil {
 			return err
 		}
@@ -96,7 +96,7 @@ func RenameWithin(root *os.Root, old, new string) error {
 }
 
 func replaceOpenFile(source, target string) error {
-	from, err := windows.UTF16PtrFromString(source)
+	from, err := windows.UTF16PtrFromString(extendedPath(source))
 	if err != nil {
 		return err
 	}
@@ -124,4 +124,16 @@ func replaceOpenFile(source, target string) error {
 	info.Length = uint32(len(to) * 2)
 	copy(unsafe.Slice(&info.Name, len(to)), to)
 	return windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, &buf[0], uint32(len(buf)))
+}
+
+// These direct Win32 calls bypass os's automatic long-path conversion. The
+// input is already absolute and clean, including for UNC destinations.
+func extendedPath(path string) string {
+	if strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\\.\`) {
+		return path
+	}
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC\` + path[2:]
+	}
+	return `\\?\` + path
 }

@@ -13,12 +13,14 @@ import (
 
 	"prism/internal/config"
 	"prism/internal/events"
+	"prism/internal/exporting"
 	"prism/internal/gallery"
 	"prism/internal/httpapi"
 	"prism/internal/ingest"
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/platform"
+	"prism/internal/search"
 	"prism/internal/settings"
 	"prism/internal/store"
 	"prism/internal/tasks"
@@ -222,8 +224,14 @@ type failure struct {
 func (e *failure) Error() string { return e.cause.Error() }
 func (e *failure) Unwrap() error { return e.cause }
 func (e *failure) Code() string  { return e.code }
-func (e *failure) Field() string { return e.field }
-func switchingError() error      { return &failure{"switching", "", errors.New("gallery is switching")} }
+func (e *failure) Field() string {
+	var detail interface{ Field() string }
+	if e.field == "" && errors.As(e.cause, &detail) {
+		return detail.Field()
+	}
+	return e.field
+}
+func switchingError() error { return &failure{"switching", "", errors.New("gallery is switching")} }
 func (a *application) lock(ctx context.Context) error {
 	if a.Switching() {
 		return switchingError()
@@ -277,7 +285,11 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 	}
 	lifetime, cancel := context.WithCancel(a.ctx)
 	m := media.New(lifetime, session.Path, filepath.Join(a.home, "dependence"))
-	a.resources = &httpapi.Resources{Session: session, Gallery: g, Media: m, Ingest: ingest.New(session, g, m, a.scheduler, a.bus, a.logger), Lifetime: lifetime}
+	a.resources = &httpapi.Resources{
+		Session: session, Gallery: g, Media: m, Lifetime: lifetime,
+		Ingest: ingest.New(session, g, m, a.scheduler, a.bus, a.logger),
+		Search: search.New(session, g), Jobs: exporting.NewJobs(session, a.scheduler, g),
+	}
 	a.endResources = cancel
 	a.maintenanceDone = startMediaMaintenance(a.resources, a.scheduler, a.logger)
 	a.session, a.values = session, values

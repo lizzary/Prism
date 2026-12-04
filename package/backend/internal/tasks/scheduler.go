@@ -255,6 +255,21 @@ type Progress struct {
 	j *job
 }
 
+// ID identifies artifacts produced by this task, including downloadable archives.
+func (p *Progress) ID() string { return p.j.task.ID }
+
+// SetGroups attaches the affected groups once a background plan is available.
+func (p *Progress) SetGroups(groups []Group) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	t := &p.j.task
+	t.Groups = slices.Clone(groups)
+	t.Group = nil
+	if len(t.Groups) == 1 {
+		t.Group = &t.Groups[0]
+	}
+}
+
 // Report replaces progress counters with an absolute snapshot. Multiple
 // workers should aggregate their counters before reporting them.
 func (p *Progress) Report(stage string, processed, total int64) {

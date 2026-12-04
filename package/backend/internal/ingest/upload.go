@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"prism/internal/platform"
 	"prism/internal/tasks"
 )
 
@@ -195,7 +196,7 @@ func (s *Service) Receive(ctx context.Context, id string, n int, body io.Reader,
 	}
 	path, size, err := s.copyTemp(io.LimitReader(uploadReader{body, ctx, u}, slot.entry.Size+1))
 	if err != nil {
-		if diskFull(err) {
+		if platform.DiskFull(err) {
 			s.scheduler.Fail(id, tasks.Failure{Code: "diskFull"})
 			return inputError{"diskFull", "", "No space left for the upload."}
 		}

@@ -8,10 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"prism/internal/exporting"
 	"prism/internal/gallery"
 	"prism/internal/ingest"
 	"prism/internal/library"
 	"prism/internal/media"
+	"prism/internal/search"
 )
 
 // Resources live for one open gallery. Each HTTP request leases the bundle
@@ -21,6 +23,8 @@ type Resources struct {
 	Gallery  *gallery.Service
 	Media    *media.Service
 	Ingest   *ingest.Service
+	Search   *search.Service
+	Jobs     *exporting.Jobs
 	Lifetime context.Context
 }
 type resourceKey struct{}
@@ -57,6 +61,11 @@ func requestResources(r *http.Request) *Resources {
 	return r.Context().Value(resourceKey{}).(*Resources)
 }
 func (s *server) withGallery(mux *http.ServeMux, pattern string, fn func(http.ResponseWriter, *http.Request, *gallery.Service)) {
+	s.withSession(mux, pattern, func(w http.ResponseWriter, r *http.Request, res *Resources) {
+		fn(w, r, res.Gallery)
+	})
+}
+func (s *server) withSession(mux *http.ServeMux, pattern string, fn func(http.ResponseWriter, *http.Request, *Resources)) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		res := requestResources(r)
 		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
@@ -75,7 +84,7 @@ func (s *server) withGallery(mux *http.ServeMux, pattern string, fn func(http.Re
 		// client starts reading it. The lease still pins all session resources.
 		finish := sync.OnceFunc(unlock)
 		defer finish()
-		fn(w, r.WithContext(context.WithValue(r.Context(), unlockKey{}, finish)), res.Gallery)
+		fn(w, r.WithContext(context.WithValue(r.Context(), unlockKey{}, finish)), res)
 	})
 }
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {

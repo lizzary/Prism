@@ -8,20 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
-	"unicode"
 
+	"prism/internal/exporting/naming"
 	"prism/internal/library"
 )
 
 var ErrInvalid = errors.New("invalid settings")
 
-type Segment struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitzero"`
-	Kind string `json:"kind,omitzero"`
-	ID   string `json:"id,omitzero"`
-}
+type Segment = naming.Segment
 
 type Upload struct {
 	On    bool     `json:"on"`
@@ -80,50 +74,6 @@ func Defaults() Values {
 	}
 }
 
-var dataKeys = []string{
-	"file.name", "file.ext", "file.size", "file.kind", "file.id", "file.width", "file.height",
-	"group.name", "group.id", "color.name", "color.id",
-	"imported.date", "imported.year", "imported.month", "imported.day",
-	"export.date", "export.time", "index.export",
-}
-
-func validateName(parts []Segment) error {
-	var name strings.Builder
-	for _, p := range parts {
-		switch p.Type {
-		case "text":
-			if p.Kind != "" || p.ID != "" || strings.ContainsAny(p.Text, `<>:"|?*/\`) || strings.IndexFunc(p.Text, unicode.IsControl) >= 0 {
-				return errors.New("downloadName contains invalid text")
-			}
-			name.WriteString(p.Text)
-		case "key":
-			if p.Text != "" || p.Kind != "data" || !slices.Contains(dataKeys, p.ID) {
-				return errors.New("downloadName contains an invalid data key")
-			}
-			name.WriteByte('_') // A data key will expand to a filename component.
-		default:
-			return fmt.Errorf("unknown downloadName segment type %q", p.Type)
-		}
-	}
-	value := name.String()
-	if strings.TrimSpace(value) == "" {
-		return errors.New("downloadName: empty")
-	}
-	if value == "." || value == ".." {
-		return errors.New("downloadName: dotSegment")
-	}
-	stem, _, _ := strings.Cut(value, ".")
-	stem = strings.ToUpper(strings.TrimRight(stem, " "))
-	switch stem {
-	case "AUX", "CON", "NUL", "PRN", "CONIN$", "CONOUT$":
-		return errors.New("downloadName: reserved")
-	}
-	if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '1' && stem[3] <= '9' {
-		return errors.New("downloadName: reserved")
-	}
-	return nil
-}
-
 func (v *Values) normalize() error {
 	if !slices.Contains([]string{"en", "zh-CN"}, v.Language) {
 		return errors.New("invalid language")
@@ -137,7 +87,7 @@ func (v *Values) normalize() error {
 	if !slices.Contains([]string{"auto", "webgl", "dom"}, v.Whiteboard) {
 		return errors.New("invalid whiteboard renderer")
 	}
-	if err := validateName(v.DownloadName); err != nil {
+	if err := naming.Validate(v.DownloadName, true, "downloadName"); err != nil {
 		return err
 	}
 	v.Indexing.Auto.Backlog.Count = min(9999, max(1, v.Indexing.Auto.Backlog.Count))

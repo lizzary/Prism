@@ -2,12 +2,7 @@
 
 package ingest
 
-import (
-	"errors"
-	"golang.org/x/sys/unix"
-)
-
-func diskFull(err error) bool { return errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) }
+import "golang.org/x/sys/unix"
 
 func freeBytes(path string) (uint64, error) {
 	var st unix.Statfs_t

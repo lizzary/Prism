@@ -17,6 +17,7 @@ import (
 	"prism/internal/gallery"
 	"prism/internal/library"
 	"prism/internal/media"
+	"prism/internal/platform"
 	"prism/internal/settings"
 	"prism/internal/tasks"
 )
@@ -148,7 +149,7 @@ func (s *Service) process(ctx context.Context, groupID, policy, path string, e E
 		return tasks.Failure{Code: "groupMissing"}
 	case errors.Is(err, context.Canceled):
 		return err
-	case diskFull(err):
+	case platform.DiskFull(err):
 		return tasks.Failure{Code: "diskFull"}
 	default:
 		s.log.Error("File ingest failed", "name", e.Name, "error", err)
@@ -272,7 +273,7 @@ func (s *Service) importOne(ctx context.Context, groupID, policy, path string, r
 		return copyErr
 	})
 	if err != nil {
-		if diskFull(err) {
+		if platform.DiskFull(err) {
 			return tasks.Failure{Code: "diskFull"}
 		}
 		return err

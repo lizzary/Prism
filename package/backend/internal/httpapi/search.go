@@ -8,7 +8,14 @@ import (
 
 func (s *server) searchRoutes(mux *http.ServeMux) {
 	s.withSession(mux, "GET /api/search/capabilities", func(w http.ResponseWriter, r *http.Request, res *Resources) {
-		unavailable := map[string]any{"available": false, "reason": "noModel"}
+		reason := "noModel"
+		for _, m := range s.app.ModelList().List {
+			if m.Kind == "embedding" && m.InUse {
+				reason = "noIndex"
+				break
+			}
+		}
+		unavailable := map[string]any{"available": false, "reason": reason}
 		s.result(w, r, map[string]any{"semantic": unavailable, "similar": unavailable}, nil)
 	})
 	s.withSession(mux, "POST /api/search", func(w http.ResponseWriter, r *http.Request, res *Resources) {

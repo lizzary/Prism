@@ -42,11 +42,19 @@ type Config struct {
 type Sources struct {
 	RAM       string `toml:"ram-plus" comment:"RAM++ 权重与配套文件的根地址。"`
 	RAMInt8   string `toml:"ram-plus-int8" comment:"RAM++ INT8 量化版的根地址。"`
-	PixAI     string `toml:"pixai-tagger-v1" comment:"PixAI 需要授权，请填写自有仓库地址。"`
+	PixAI     string `toml:"pixai-tagger-v1" comment:"PixAI ONNX 导出文件的自有仓库地址，默认留空。"`
 	AnimeTIMM string `toml:"animetimm-convformer-s36" comment:"AnimeTIMM 需要授权，请填写自有仓库地址。"`
 	Sig224    string `toml:"siglip2-base-16-224" comment:"SigLIP 2 Base/16-224 的根地址。"`
 	Sig256    string `toml:"siglip2-base" comment:"SigLIP 2 Base/16-256 的根地址。"`
 	Large     string `toml:"siglip2-large" comment:"SigLIP 2 Large/16-256 的根地址。"`
+}
+
+func (s Sources) ByID() map[string]string {
+	return map[string]string{
+		"ram-plus": s.RAM, "ram-plus-int8": s.RAMInt8,
+		"pixai-tagger-v1": s.PixAI, "animetimm-convformer-s36": s.AnimeTIMM,
+		"siglip2-base-16-224": s.Sig224, "siglip2-base": s.Sig256, "siglip2-large": s.Large,
+	}
 }
 
 func Default(home string) Config {
@@ -79,8 +87,7 @@ func (c Config) validate() error {
 			return fmt.Errorf("security.password_changed_at: %w", err)
 		}
 	}
-	s := c.Models.Sources
-	for _, source := range []string{s.RAM, s.RAMInt8, s.PixAI, s.AnimeTIMM, s.Sig224, s.Sig256, s.Large} {
+	for _, source := range c.Models.Sources.ByID() {
 		if source == "" {
 			continue
 		}

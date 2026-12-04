@@ -15,6 +15,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"prism/internal/config"
+	"prism/internal/engine"
 	"prism/internal/httpapi"
 	"prism/internal/platform"
 	"prism/internal/store"
@@ -94,6 +95,14 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 	a.mu.Lock()
 	a.scheduler = scheduler
 	a.mu.Unlock()
+	a.initModels()
+	defer func() { result = errors.Join(result, engine.Close()) }()
+	defer a.models.Close()
+	go func() {
+		name := engine.DetectGPU(a.ctx)
+		a.models.SetGPUName(name)
+		a.update(func(s *tui.Snapshot) { s.GPU.Name = name })
+	}()
 	sub := a.bus.Subscribe()
 	defer sub.Close()
 	go func() {

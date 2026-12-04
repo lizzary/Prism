@@ -39,6 +39,8 @@ func newGalleryClient(t *testing.T) *galleryClient {
 	a.cfg = config.Default(a.home)
 	a.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	a.scheduler = tasks.New(1, a.bus, a.logger)
+	a.initModels()
+	t.Cleanup(a.models.Close)
 	if err := a.attach(t.Context(), a.cfg.Library.Path, nil); err != nil {
 		t.Fatal(err)
 	}

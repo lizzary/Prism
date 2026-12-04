@@ -16,11 +16,15 @@ import (
 	"time"
 
 	"prism/internal/events"
+	"prism/internal/models"
 	"prism/internal/tasks"
 )
 
 // Application provides the process state and manages gallery lifetime during updates.
 type Application interface {
+	ModelList() models.List
+	DownloadModel(context.Context, string, bool) (string, error)
+	UseModel(context.Context, string) (*string, error)
 	Resources(context.Context) (*Resources, func(), error)
 	Info() any
 	Settings(context.Context) (any, error)
@@ -65,6 +69,7 @@ type server struct {
 func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend *Frontend, lan bool, log *slog.Logger, stopping <-chan struct{}) http.Handler {
 	s := &server{app: app, bus: bus, tasks: scheduler, log: log.With("module", "httpapi"), stopping: stopping}
 	mux := http.NewServeMux()
+	s.modelRoutes(mux)
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
 		s.result(w, r, app.Info(), nil)
 	})

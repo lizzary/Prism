@@ -23,6 +23,7 @@ import (
 )
 
 type testApplication struct {
+	Application
 	bus               *events.Bus
 	scheduler         *tasks.Scheduler
 	stopping          chan struct{}

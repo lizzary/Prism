@@ -28,7 +28,9 @@ type Group struct {
 	Name string `json:"name"`
 }
 type Failure struct {
-	Code string `json:"code"`
+	Code   string `json:"code"`
+	URL    string `json:"url,omitempty"`
+	Status int    `json:"status,omitzero"`
 }
 
 func (e Failure) Error() string { return e.Code }
@@ -82,6 +84,7 @@ var taskTypes = map[string]struct{ lane, stage string }{
 
 type job struct {
 	task                     Task
+	committing               bool
 	lane, session, initiator string
 	run                      Runner
 	ctx                      context.Context
@@ -216,7 +219,7 @@ func (s *Scheduler) execute(j *job) {
 		panicked := recover()
 		if panicked != nil {
 			s.log.Error("task panicked", "task", j.task.ID, "panic", fmt.Sprint(panicked), "stack", string(debug.Stack()))
-			err = Failure{"internal"}
+			err = Failure{Code: "internal"}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -229,7 +232,7 @@ func (s *Scheduler) execute(j *job) {
 			j.task.State = "canceled"
 		case err != nil:
 			j.task.State = "failed"
-			code := Failure{"internal"}
+			code := Failure{Code: "internal"}
 			var failure *Failure
 			if errors.As(err, &failure) {
 				code = *failure
@@ -257,6 +260,18 @@ type Progress struct {
 
 // ID identifies artifacts produced by this task, including downloadable archives.
 func (p *Progress) ID() string { return p.j.task.ID }
+
+// BeginCommit marks the point where an atomic installation can no longer be
+// canceled. A cancellation that already won the race stops the commit.
+func (p *Progress) BeginCommit() error {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	if err := p.j.ctx.Err(); err != nil {
+		return err
+	}
+	p.j.committing = true
+	return nil
+}
 
 // SetGroups attaches the affected groups once a background plan is available.
 func (p *Progress) SetGroups(groups []Group) {
@@ -355,12 +370,16 @@ func (s *Scheduler) archive(j *job) {
 	s.history = slices.Insert(s.history, 0, j.task)
 }
 
-func (s *Scheduler) cancelJob(j *job) {
+func (s *Scheduler) cancelJob(j *job) error {
+	if j.committing {
+		return ErrConflict
+	}
 	j.cancel(nil)
 	if j.task.State == "queued" {
 		j.task.State = "canceled"
 		s.archive(j)
 	}
+	return nil
 }
 
 // Fail stops a task whose input has failed, including a queued upload.
@@ -368,7 +387,7 @@ func (s *Scheduler) Fail(id string, failure Failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.active {
-		if j.task.ID != id || j.ctx.Err() != nil {
+		if j.task.ID != id || j.ctx.Err() != nil || j.committing {
 			continue
 		}
 		j.cancel(failure)
@@ -386,7 +405,9 @@ func (s *Scheduler) Cancel(id string) error {
 	defer s.mu.Unlock()
 	for _, j := range s.active {
 		if j.task.ID == id {
-			s.cancelJob(j)
+			if err := s.cancelJob(j); err != nil {
+				return err
+			}
 			s.publish()
 			return nil
 		}

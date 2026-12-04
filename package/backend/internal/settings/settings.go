@@ -46,6 +46,17 @@ type Models struct {
 	Tagging   *string `json:"tagging"`
 	Embedding *string `json:"embedding"`
 }
+
+func (m Models) Selected(kind string) *string {
+	if kind == "tagging" {
+		return m.Tagging
+	}
+	if kind == "embedding" {
+		return m.Embedding
+	}
+	return nil
+}
+
 type Values struct {
 	Language     string    `json:"language"`
 	Theme        *string   `json:"theme"`
@@ -247,6 +258,33 @@ func Get(ctx context.Context, s *library.Session) (v Values, err error) {
 		v, err = load(ctx, tx)
 		return err
 	})
+	return
+}
+
+// SelectModel runs under the caller's shared gallery gate. The caller checks
+// local availability before persisting the selection.
+func SelectModel(ctx context.Context, s *library.Session, kind, id string) (v Values, err error) {
+	err = s.Store.Write(ctx, func(tx *sql.Tx) error {
+		v, err = load(ctx, tx)
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case "tagging":
+			v.Models.Tagging = &id
+		case "embedding":
+			v.Models.Embedding = &id
+		default:
+			return ErrInvalid
+		}
+		if err := v.normalize(); err != nil {
+			return err
+		}
+		return save(ctx, tx, v)
+	})
+	if err == nil {
+		s.Changed()
+	}
 	return
 }
 

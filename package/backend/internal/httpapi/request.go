@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"prism/internal/engine"
 	"prism/internal/fsbrowse"
 	"prism/internal/library"
 	"prism/internal/tasks"
@@ -137,6 +138,10 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 		code = "busy"
 	case errors.Is(err, library.ErrClosed):
 		code = "switching"
+	case errors.Is(err, engine.ErrMissing):
+		code = "engineMissing"
+	case errors.Is(err, engine.ErrGPUUnavailable):
+		code = "gpuUnavailable"
 	case errors.As(err, &coded):
 		code = coded.Code()
 	case errors.Is(err, fsbrowse.ErrInvalid):
@@ -153,7 +158,7 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	switch code {
 	case "invalid":
 		status = 400
-	case "conflict", "busy", "nothing", "groupMissing":
+	case "conflict", "busy", "nothing", "groupMissing", "modelMissing", "imageModelMissing":
 		status = 409
 	case "notFound":
 		status = 404
@@ -163,7 +168,7 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 		status = 415
 	case "unreadable":
 		status = 422
-	case "libraryUnavailable", "switching", "gpuUnavailable":
+	case "libraryUnavailable", "switching", "gpuUnavailable", "engineMissing":
 		status = 503
 	default:
 		s.log.Error("request failed", "error", err)

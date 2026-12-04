@@ -173,7 +173,7 @@ func TestPanicRecoveryAndHistoryBound(t *testing.T) {
 			t.Fatal(got)
 		}
 		for i := range 203 {
-			submit(t, s, Spec{Type: "download", Label: strconv.Itoa(i)}, func(context.Context, *Progress) (any, error) { return nil, Failure{"network"} })
+			submit(t, s, Spec{Type: "download", Label: strconv.Itoa(i)}, func(context.Context, *Progress) (any, error) { return nil, Failure{Code: "network"} })
 		}
 		synctest.Wait()
 		history := s.Snapshot()

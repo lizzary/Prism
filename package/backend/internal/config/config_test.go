@@ -49,3 +49,23 @@ func TestRejectMalformedWithoutOverwriting(t *testing.T) {
 		t.Fatal("original config changed", err)
 	}
 }
+
+func TestModelSourcesRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	c, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Models.Sources.PixAI != "" || c.Models.Sources.AnimeTIMM != "" {
+		t.Fatal("user-provided repositories must start blank")
+	}
+	const root = "https://example.org/models/resolve/test-revision"
+	c.Models.Sources.AnimeTIMM = root
+	if err := Save(dir, c); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil || reloaded.Models.Sources.ByID()["animetimm-convformer-s36"] != root {
+		t.Fatalf("reloaded sources: %+v, %v", reloaded.Models.Sources, err)
+	}
+}

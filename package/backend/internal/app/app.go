@@ -19,6 +19,7 @@ import (
 	"prism/internal/ingest"
 	"prism/internal/library"
 	"prism/internal/media"
+	"prism/internal/models"
 	"prism/internal/platform"
 	"prism/internal/search"
 	"prism/internal/settings"
@@ -45,6 +46,7 @@ type application struct {
 	switching       atomic.Bool
 	bus             *events.Bus
 	scheduler       *tasks.Scheduler
+	models          *models.Service
 
 	mu       sync.RWMutex
 	state    tui.Snapshot
@@ -73,8 +75,20 @@ func (a *application) update(f func(*tui.Snapshot)) {
 func (a *application) Changed() <-chan struct{} { return a.changed }
 func (a *application) Snapshot() tui.Snapshot {
 	a.mu.RLock()
-	s, scheduler, frontend := a.state, a.scheduler, a.frontend
+	s, scheduler, frontend, modelService := a.state, a.scheduler, a.frontend, a.models
 	a.mu.RUnlock()
+	if modelService != nil {
+		for _, m := range modelService.Loaded() {
+			kind := tui.Tagging
+			if m.Kind == "embedding" {
+				kind = tui.Embedding
+			}
+			s.Models = append(s.Models, tui.Model{Name: m.Name, Kind: kind, Device: m.Device, LastUsed: m.LastUsed})
+			if m.Device != "CPU" {
+				s.GPU.Provider = m.Device
+			}
+		}
+	}
 	if frontend != nil {
 		s.Web = frontendStatus(frontend)
 	}
@@ -293,6 +307,9 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 	a.endResources = cancel
 	a.maintenanceDone = startMediaMaintenance(a.resources, a.scheduler, a.logger)
 	a.session, a.values = session, values
+	if a.models != nil {
+		a.syncModelSelection()
+	}
 	a.update(func(s *tui.Snapshot) { s.Library = tui.Library{Path: session.Path, Size: -1} })
 	a.logger.Info("Opened gallery", "module", "library", "path", session.Path)
 	return nil

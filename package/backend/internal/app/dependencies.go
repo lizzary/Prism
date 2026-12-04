@@ -10,61 +10,51 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/engine"
 	"prism/internal/platform"
 	"prism/internal/tui"
 )
 
-// Probe only the installed files. The inference drivers and their required ABI
-// versions are added with the models in stage 4.
 func dependencies(ctx context.Context, dir string) []tui.Dependency {
-	names := []string{"onnxruntime.dll", "llama.dll", "ffmpeg.exe", "ffprobe.exe"}
-	if runtime.GOOS != "windows" {
-		names = []string{"libonnxruntime.so", "libllama.so", "ffmpeg", "ffprobe"}
-		if runtime.GOOS == "darwin" {
-			names[0], names[1] = "libonnxruntime.dylib", "libllama.dylib"
-		}
-	}
-	var out []tui.Dependency
-	for i, title := range []string{"ONNX Runtime", "llama.cpp", "ffmpeg"} {
-		d := tui.Dependency{Name: title}
-		path := filepath.Join(dir, names[i])
-		st, err := os.Stat(path)
-		if err == nil && !st.Mode().IsRegular() {
-			err = errors.New("expected a regular file")
-		}
-		if err == nil && i < 2 {
-			d.Version, err = platform.LibraryVersion(path)
-		}
-		if err == nil && i == 2 {
-			for _, name := range names[2:] {
-				timeout, end := context.WithTimeout(ctx, 2*time.Second)
-				cmd := exec.CommandContext(timeout, filepath.Join(dir, name), "-version")
-				platform.HideWindow(cmd)
-				var output []byte
-				output, err = cmd.Output()
-				end()
-				if err != nil {
-					break
-				}
-				line, _, _ := strings.Cut(string(output), "\n")
-				fields := strings.Fields(line)
-				if len(fields) < 3 || fields[1] != "version" {
-					err = errors.New("missing version banner")
-					break
-				}
-				if name == names[2] {
-					d.Version = fields[2]
-				}
-			}
-		}
+	onnx, onnxErr := engine.ProbeONNX(dir)
+	llama, _, llamaErr := engine.ProbeLlama(dir)
+	ffmpeg, ffmpegErr := probeFFmpeg(ctx, dir)
+	status := func(name, version string, err error) tui.Dependency {
+		d := tui.Dependency{Name: name, Version: version}
 		if err != nil {
-			d.State = tui.DepFailed
-			d.Detail = err.Error()
+			d.State, d.Detail = tui.DepFailed, err.Error()
 			if errors.Is(err, os.ErrNotExist) {
 				d.State = tui.DepMissing
 			}
 		}
-		out = append(out, d)
+		return d
 	}
-	return out
+	return []tui.Dependency{status("ONNX Runtime", onnx, onnxErr), status("llama.cpp", llama, llamaErr), status("ffmpeg", ffmpeg, ffmpegErr)}
+}
+
+func probeFFmpeg(ctx context.Context, dir string) (string, error) {
+	version := ""
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
+		path := filepath.Join(dir, name)
+		if runtime.GOOS == "windows" {
+			path += ".exe"
+		}
+		timeout, end := context.WithTimeout(ctx, 2*time.Second)
+		cmd := exec.CommandContext(timeout, path, "-version")
+		platform.HideWindow(cmd)
+		output, err := cmd.Output()
+		end()
+		if err != nil {
+			return version, err
+		}
+		line, _, _ := strings.Cut(string(output), "\n")
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[1] != "version" {
+			return version, errors.New("missing version banner")
+		}
+		if name == "ffmpeg" {
+			version = fields[2]
+		}
+	}
+	return version, nil
 }

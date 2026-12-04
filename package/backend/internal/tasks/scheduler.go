@@ -1,0 +1,390 @@
+package tasks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+	"golang.org/x/sync/semaphore"
+
+	"prism/internal/events"
+)
+
+var (
+	ErrNotFound = errors.New("task not found")
+	ErrConflict = errors.New("task has already ended")
+)
+
+type Group struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type Failure struct {
+	Code string `json:"code"`
+}
+
+func (e Failure) Error() string { return e.Code }
+
+type Task struct {
+	ID         string     `json:"id"`
+	Type       string     `json:"type"`
+	State      string     `json:"state"`
+	Stage      string     `json:"stage"`
+	Processed  int64      `json:"processed"`
+	Total      int64      `json:"total"`
+	Unit       string     `json:"unit"`
+	Kinds      []string   `json:"kinds"`
+	Origin     *string    `json:"origin"`
+	Label      *string    `json:"label"`
+	Group      *Group     `json:"group"`
+	Groups     []Group    `json:"groups"`
+	Queue      *int       `json:"queue"`
+	Result     any        `json:"result"`
+	Error      *Failure   `json:"error"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	StartedAt  *time.Time `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+}
+
+type Spec struct {
+	Type, Stage, Unit, Origin, Label string
+	Session, Initiator               string
+	Total                            int64
+	Kinds                            []string
+	Group                            *Group
+	Groups                           []Group
+}
+
+// Runner joins any workers it starts before returning. Its result summarizes
+// completed work even when canceled. A typed Failure supplies a public code.
+type Runner func(context.Context, *Progress) (any, error)
+
+var taskTypes = map[string]struct{ lane, stage string }{
+	"upload":          {"ingest", "uploading"},
+	"import":          {"ingest", "preparing"},
+	"index":           {"index", "preparing"},
+	"reindex":         {"index", "preparing"},
+	"export":          {"transfer", "preparing"},
+	"download":        {"transfer", "packing"},
+	"model-download":  {"model", "connecting"},
+	"snapshot":        {"backup", "scanning"},
+	"snapshot-import": {"backup", "reading"},
+	"snapshot-export": {"backup", "packing"},
+}
+
+type job struct {
+	task                     Task
+	lane, session, initiator string
+	run                      Runner
+	ctx                      context.Context
+	cancel                   context.CancelFunc
+	done                     chan struct{}
+}
+
+type Scheduler struct {
+	mu            sync.Mutex
+	slots         *semaphore.Weighted
+	bus           *events.Bus
+	log           *slog.Logger
+	active        []*job // creation order
+	history       []Task // newest completion first
+	closed        bool
+	lastPush      time.Time
+	progressTimer *time.Timer
+	dirty         bool
+}
+
+func Parallelism(configured int) int {
+	if configured == 0 {
+		return max(2, min(8, runtime.NumCPU()/2))
+	}
+	return max(1, min(32, configured))
+}
+
+func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
+	if log == nil {
+		log = slog.Default()
+	}
+	s := &Scheduler{slots: semaphore.NewWeighted(int64(Parallelism(parallelism))), bus: bus, log: log.With("module", "tasks")}
+	s.publish()
+	return s
+}
+
+// Unit acquires one FIFO work slot for the duration of the current unit.
+// The callback finishes that unit even when cancellation arrives midway.
+func (s *Scheduler) Unit(ctx context.Context, work func() error) error {
+	if err := s.slots.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer s.slots.Release(1)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return work()
+}
+
+func (s *Scheduler) Submit(spec Spec, run Runner) (string, error) {
+	kind, ok := taskTypes[spec.Type]
+	if !ok || run == nil {
+		return "", fmt.Errorf("invalid task type or runner: %q", spec.Type)
+	}
+	if spec.Unit == "" {
+		spec.Unit = "files"
+		if spec.Type == "model-download" {
+			spec.Unit = "bytes"
+		}
+	}
+	if (spec.Unit != "files" && spec.Unit != "bytes") || spec.Total < 0 {
+		return "", errors.New("invalid task progress units or total")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return "", errors.New("task scheduler is shutting down")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if spec.Stage == "" {
+		spec.Stage = kind.stage
+	}
+	j := &job{
+		lane: kind.lane, session: spec.Session, initiator: spec.Initiator,
+		run: run, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		task: Task{
+			ID: "t_" + ulid.Make().String(), Type: spec.Type, State: "queued", Stage: spec.Stage,
+			Unit: spec.Unit, Total: spec.Total, Kinds: slices.Clone(spec.Kinds),
+			Groups: slices.Clone(spec.Groups), CreatedAt: time.Now(),
+		},
+	}
+	if spec.Origin != "" {
+		j.task.Origin = &spec.Origin
+	}
+	if spec.Label != "" {
+		j.task.Label = &spec.Label
+	}
+	if spec.Group != nil {
+		g := *spec.Group
+		j.task.Group = &g
+	}
+	s.active = append(s.active, j)
+	s.startNext(kind.lane)
+	s.publish()
+	return j.task.ID, nil
+}
+
+// startNext is called under mu. A running job is always the first in its lane.
+func (s *Scheduler) startNext(lane string) {
+	for _, j := range s.active {
+		if j.lane != lane {
+			continue
+		}
+		if j.task.State == "queued" {
+			now := time.Now()
+			j.task.StartedAt = &now
+			j.task.State = "running"
+			go s.execute(j)
+		}
+		return
+	}
+}
+
+func (s *Scheduler) execute(j *job) {
+	s.log.Info("Task started", "task", j.task.ID, "type", j.task.Type, "lane", j.lane)
+	var result any
+	var err error
+	defer func() {
+		panicked := recover()
+		if panicked != nil {
+			s.log.Error("task panicked", "task", j.task.ID, "panic", fmt.Sprint(panicked), "stack", string(debug.Stack()))
+			err = Failure{"internal"}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		j.task.Result = result
+		switch {
+		case panicked == nil && j.ctx.Err() != nil:
+			j.task.State = "canceled"
+		case err != nil:
+			j.task.State = "failed"
+			code := Failure{"internal"}
+			var failure *Failure
+			if errors.As(err, &failure) {
+				code = *failure
+			} else {
+				errors.As(err, &code)
+			}
+			j.task.Error = &code
+			if panicked == nil {
+				s.log.Error("task failed", "task", j.task.ID, "error", err)
+			}
+		default:
+			j.task.State = "done"
+		}
+		s.archive(j)
+		s.startNext(j.lane)
+		s.publish()
+	}()
+	result, err = j.run(j.ctx, &Progress{s, j})
+}
+
+type Progress struct {
+	s *Scheduler
+	j *job
+}
+
+// Report replaces progress counters with an absolute snapshot. Multiple
+// workers should aggregate their counters before reporting them.
+func (p *Progress) Report(stage string, processed, total int64) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	t := &p.j.task
+	if t.State != "running" {
+		return
+	}
+	changedStage := stage != t.Stage
+	t.Stage, t.Processed, t.Total = stage, processed, total
+	if changedStage {
+		p.s.publish()
+		return
+	}
+	p.s.dirty = true
+	p.s.flushProgress()
+}
+
+func (s *Scheduler) flushProgress() {
+	if !s.dirty {
+		return
+	}
+	delay := 500*time.Millisecond - time.Since(s.lastPush)
+	if delay <= 0 {
+		s.publish()
+		return
+	}
+	if s.progressTimer == nil {
+		s.progressTimer = time.AfterFunc(delay, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.progressTimer = nil
+			s.flushProgress()
+		})
+	}
+}
+
+// publish, snapshot, archive and cancelJob are called with mu held.
+func (s *Scheduler) publish() {
+	s.dirty = false
+	s.lastPush = time.Now()
+	s.bus.Publish("tasks", s.snapshot())
+}
+func (s *Scheduler) snapshot() []Task {
+	out := make([]Task, 0, len(s.active)+len(s.history))
+	for _, j := range s.active {
+		if j.task.State == "running" {
+			out = append(out, j.task)
+		}
+	}
+	queue := make(map[string]int)
+	for _, j := range s.active {
+		if j.task.State == "queued" {
+			t := j.task
+			queue[j.lane]++
+			position := queue[j.lane]
+			t.Queue = &position
+			out = append(out, t)
+		}
+	}
+	return append(out, s.history...)
+}
+
+// Snapshot values and their nested metadata are read-only.
+func (s *Scheduler) Snapshot() []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshot()
+}
+
+func (s *Scheduler) archive(j *job) {
+	now := time.Now()
+	j.task.FinishedAt = &now
+	s.log.Info("Task finished", "task", j.task.ID, "type", j.task.Type, "state", j.task.State)
+	j.cancel()
+	close(j.done)
+	i := slices.Index(s.active, j)
+	s.active = slices.Delete(s.active, i, i+1)
+	if len(s.history) == 200 {
+		s.history = s.history[:199]
+	}
+	s.history = slices.Insert(s.history, 0, j.task)
+}
+
+func (s *Scheduler) cancelJob(j *job) {
+	j.cancel()
+	if j.task.State == "queued" {
+		j.task.State = "canceled"
+		s.archive(j)
+	}
+}
+
+func (s *Scheduler) Cancel(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.active {
+		if j.task.ID == id {
+			s.cancelJob(j)
+			s.publish()
+			return nil
+		}
+	}
+	for _, t := range s.history {
+		if t.ID == id {
+			return ErrConflict
+		}
+	}
+	return ErrNotFound
+}
+
+func (s *Scheduler) ClearHistory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history = nil
+	s.publish()
+}
+
+func (s *Scheduler) CancelSession(ctx context.Context, session string) error {
+	return s.stop(ctx, session, false)
+}
+
+func (s *Scheduler) Shutdown(ctx context.Context) error {
+	return s.stop(ctx, "", true)
+}
+
+func (s *Scheduler) stop(ctx context.Context, session string, all bool) error {
+	s.mu.Lock()
+	if all {
+		s.closed = true
+	}
+	var wait []<-chan struct{}
+	for _, j := range slices.Clone(s.active) {
+		if !all && (j.session != session || j.task.Type == "model-download") {
+			continue
+		}
+		s.cancelJob(j)
+		wait = append(wait, j.done)
+	}
+	s.publish()
+	s.mu.Unlock()
+	for _, done := range wait {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}

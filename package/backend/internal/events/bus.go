@@ -18,6 +18,7 @@ type Bus struct {
 	mu      sync.Mutex
 	current map[string]any
 	subs    map[*Subscription]struct{}
+	domain  map[*DomainSubscription]struct{}
 	library *LibraryChange
 }
 

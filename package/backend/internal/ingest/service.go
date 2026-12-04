@@ -1,0 +1,282 @@
+// Package ingest runs upload and local import through the same media pipeline.
+package ingest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"prism/internal/events"
+	"prism/internal/gallery"
+	"prism/internal/library"
+	"prism/internal/media"
+	"prism/internal/settings"
+	"prism/internal/tasks"
+)
+
+type Service struct {
+	session   *library.Session
+	gallery   *gallery.Service
+	media     *media.Service
+	scheduler *tasks.Scheduler
+	bus       *events.Bus
+	log       *slog.Logger
+	idle      time.Duration
+	available func(string) (uint64, error)
+
+	mu       sync.Mutex
+	uploads  map[string]*upload
+	reserved uint64
+	monitors sync.WaitGroup
+}
+
+func New(session *library.Session, g *gallery.Service, m *media.Service, scheduler *tasks.Scheduler, bus *events.Bus, log *slog.Logger) *Service {
+	return &Service{session: session, gallery: g, media: m, scheduler: scheduler, bus: bus, log: log, idle: 2 * time.Minute, available: freeBytes, uploads: make(map[string]*upload)}
+}
+
+func (s *Service) batchEnded(group string, result *Result) {
+	s.bus.Emit(events.DomainEvent{Kind: "ingestFinished", Groups: []string{group}, Count: result.Added + result.Overwritten})
+}
+
+// Wait joins temporary-file cleanup after the session's tasks and HTTP receivers finish.
+func (s *Service) Wait() { s.monitors.Wait() }
+
+type Entry struct {
+	Name       string    `json:"name"`
+	Size       int64     `json:"size"`
+	Type       string    `json:"type"`
+	ModifiedAt time.Time `json:"modifiedAt"`
+}
+type Accepted struct {
+	Index int    `json:"index"`
+	Name  string `json:"name"`
+	Slot  int    `json:"slot"`
+}
+type Rejected struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+type Manifest struct {
+	TaskID   string     `json:"taskId"`
+	Accepted []Accepted `json:"accepted"`
+	Skipped  []Rejected `json:"skipped"`
+}
+type Result struct {
+	Added       int        `json:"added"`
+	Overwritten int        `json:"overwritten"`
+	Skipped     int        `json:"skipped"`
+	Failed      []Rejected `json:"failed"`
+}
+
+type inputError struct{ code, field, msg string }
+
+func (e inputError) Error() string { return e.msg }
+func (e inputError) Code() string  { return e.code }
+func (e inputError) Field() string { return e.field }
+
+func candidate(name, mime string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".mp4", ".mov", ".m4v", ".mkv", ".webm":
+		return true
+	}
+	switch mime {
+	case "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/x-ms-bmp", "image/tiff", "video/mp4", "video/x-m4v", "video/quicktime", "video/webm", "video/x-matroska":
+		return true
+	}
+	return false
+}
+
+func (s *Service) options(ctx context.Context, groupID string) (*tasks.Group, string, error) {
+	release, err := s.session.Shared(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer release()
+	name, err := s.gallery.GroupName(ctx, groupID)
+	if err != nil {
+		return nil, "", err
+	}
+	v, err := settings.Get(ctx, s.session)
+	return &tasks.Group{ID: groupID, Name: name}, v.Conflict, err
+}
+
+func (s *Service) process(ctx context.Context, groupID, policy, path string, e Entry, result *Result) error {
+	var id string
+	var overwritten bool
+	err := s.scheduler.Unit(ctx, func() error {
+		release, err := s.session.Shared(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		// Once started, finish this file at a consistent boundary.
+		unit := context.WithoutCancel(ctx)
+		if err := s.gallery.Exists(unit, groupID); err != nil {
+			return err
+		}
+		meta, err := s.media.Prepare(unit, path, e.ModifiedAt)
+		if err != nil {
+			return err
+		}
+		id, overwritten, err = s.gallery.CommitFile(unit, groupID, e.Name, path, policy, meta)
+		return err
+	})
+	var coded interface{ Code() string }
+	switch {
+	case err == nil:
+		if id == "" {
+			result.Skipped++
+		} else if overwritten {
+			result.Overwritten++
+		} else {
+			result.Added++
+		}
+	case errors.Is(err, media.ErrUnsupported):
+		result.Skipped++
+		result.Failed = append(result.Failed, Rejected{e.Name, "unsupported"})
+	case errors.Is(err, media.ErrUnreadable):
+		result.Skipped++
+		result.Failed = append(result.Failed, Rejected{e.Name, "unreadable"})
+	case errors.As(err, &coded) && (coded.Code() == "notFound" || coded.Code() == "groupMissing"):
+		return tasks.Failure{Code: "groupMissing"}
+	case errors.Is(err, context.Canceled):
+		return err
+	case diskFull(err):
+		return tasks.Failure{Code: "diskFull"}
+	default:
+		s.log.Error("File ingest failed", "name", e.Name, "error", err)
+		result.Failed = append(result.Failed, Rejected{e.Name, "internal"})
+		return err
+	}
+	return nil
+}
+
+// copyTemp closes the file before exposing its path to the processing lane.
+func (s *Service) copyTemp(src io.Reader) (string, int64, error) {
+	f, err := os.CreateTemp(filepath.Join(s.session.Path, "temp"), "ingest-*")
+	if err != nil {
+		return "", 0, err
+	}
+	n, err := io.Copy(f, src)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", n, err
+	}
+	return f.Name(), n, nil
+}
+func (s *Service) reserve(size int64) (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	space, err := s.available(s.session.Path)
+	if err != nil {
+		return nil, err
+	}
+	const margin = 1 << 30
+	if space < margin || space-margin < s.reserved || uint64(size) > space-margin-s.reserved {
+		return nil, inputError{"diskFull", "", "Insufficient disk space for file and 1 GiB reserve."}
+	}
+	s.reserved += uint64(size)
+	return func() { s.mu.Lock(); s.reserved -= uint64(size); s.mu.Unlock() }, nil
+}
+
+// Import accepts one local file or the regular files directly in a directory.
+func (s *Service) Import(ctx context.Context, groupID, source string) (string, error) {
+	if !filepath.IsAbs(source) {
+		return "", inputError{"invalid", "source", "Expected an absolute source path."}
+	}
+	g, policy, err := s.options(ctx, groupID)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(source)
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() && !st.IsDir() {
+		return "", inputError{"invalid", "source", "Expected a file or directory."}
+	}
+	return s.scheduler.Submit(tasks.Spec{Type: "import", Session: s.session.Path, Group: g, Label: filepath.Base(source)}, func(ctx context.Context, p *tasks.Progress) (any, error) {
+		result := Result{Failed: []Rejected{}}
+		defer s.batchEnded(groupID, &result)
+		paths := []string{source}
+		if st.IsDir() {
+			entries, err := os.ReadDir(source)
+			if err != nil {
+				return result, err
+			}
+			paths = nil
+			for _, e := range entries {
+				if e.Type().IsRegular() && candidate(e.Name(), "") {
+					paths = append(paths, filepath.Join(source, e.Name()))
+				}
+			}
+		}
+		total := int64(len(paths))
+		p.Report("importing", 0, total)
+		for i, path := range paths {
+			if err := ctx.Err(); err != nil {
+				return result, err
+			}
+			err := s.importOne(ctx, groupID, policy, path, &result)
+			if err != nil {
+				return result, err
+			}
+			p.Report("importing", int64(i+1), total)
+		}
+		return result, nil
+	})
+}
+
+func (s *Service) importOne(ctx context.Context, groupID, policy, path string, result *Result) error {
+	src, err := os.Open(path)
+	if err != nil {
+		result.Failed = append(result.Failed, Rejected{filepath.Base(path), "unreadable"})
+		return nil
+	}
+	defer src.Close()
+	st, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("import source changed: %s", path)
+	}
+	release, err := s.reserve(st.Size())
+	if err != nil {
+		var e inputError
+		if errors.As(err, &e) {
+			return tasks.Failure{Code: e.code}
+		}
+		return err
+	}
+	defer release()
+	var tmp string
+	err = s.scheduler.Unit(ctx, func() error {
+		var n int64
+		var copyErr error
+		tmp, n, copyErr = s.copyTemp(io.LimitReader(src, st.Size()+1))
+		if copyErr == nil && n != st.Size() {
+			_ = os.Remove(tmp)
+			return fmt.Errorf("import source changed size: %s", path)
+		}
+		return copyErr
+	})
+	if err != nil {
+		if diskFull(err) {
+			return tasks.Failure{Code: "diskFull"}
+		}
+		return err
+	}
+	defer os.Remove(tmp)
+	return s.process(ctx, groupID, policy, tmp, Entry{Name: filepath.Base(path), ModifiedAt: st.ModTime()}, result)
+}

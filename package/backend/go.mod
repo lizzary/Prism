@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	charm.land/bubbletea/v2 v2.2.0
+	github.com/Bios-Marcel/wastebasket v0.0.4
 	github.com/asg017/sqlite-vec-go-bindings v0.1.6
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4
@@ -13,8 +14,11 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
-	golang.org/x/sync v0.22.0
-	golang.org/x/sys v0.49.0
+	github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd
+	golang.org/x/image v0.48.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.44.0
 	rsc.io/qr v0.2.0
 )
 

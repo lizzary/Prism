@@ -21,6 +21,7 @@ import (
 
 // Application provides the process state and manages gallery lifetime during updates.
 type Application interface {
+	Resources(context.Context) (*Resources, func(), error)
 	Info() any
 	Settings(context.Context) (any, error)
 	PatchSettings(context.Context, []byte) (any, error)
@@ -86,6 +87,11 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 	mux.HandleFunc("GET /api/fs/roots", s.roots)
 	mux.HandleFunc("GET /api/fs/list", s.list)
 	mux.HandleFunc("POST /api/fs/folders", s.createFolder)
+	business := http.NewServeMux()
+	s.galleryRoutes(business)
+	s.fileRoutes(business)
+	s.uploadRoutes(business)
+	s.mediaRoutes(business)
 
 	hosts := allowedHosts(lan)
 	var sequence atomic.Uint64
@@ -116,9 +122,13 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 			writeError(w, 503, "switching", "The gallery is switching.", "")
 			return
 		}
-		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/media/") {
 			if app.PasswordEnabled() {
 				writeError(w, 401, "unauthorized", "A valid session is required.", "")
+				return
+			}
+			if _, pattern := business.Handler(r); pattern != "" {
+				s.serveResources(w, r, business)
 				return
 			}
 			_, pattern := mux.Handler(r)
@@ -126,6 +136,9 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 				// Preserve the router's Allow header for a known resource with a wrong method.
 				buf := &routeError{header: w.Header()}
 				mux.ServeHTTP(buf, r)
+				if buf.status != http.StatusMethodNotAllowed {
+					business.ServeHTTP(buf, r)
+				}
 				if buf.status == http.StatusMethodNotAllowed {
 					writeError(w, buf.status, "invalid", "Method is not allowed on this resource.", "")
 				} else {

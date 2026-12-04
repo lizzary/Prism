@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"prism/internal/fsbrowse"
+	"prism/internal/library"
 	"prism/internal/tasks"
 )
 
@@ -63,6 +64,9 @@ func acceptsGzip(header string) bool {
 }
 
 func (s *server) result(w http.ResponseWriter, r *http.Request, value any, err error) {
+	if finish, ok := r.Context().Value(unlockKey{}).(func()); ok {
+		finish()
+	}
 	if err != nil {
 		s.failure(w, err)
 		return
@@ -124,6 +128,10 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	var field interface{ Field() string }
 	var code, key string
 	switch {
+	case errors.Is(err, library.ErrBusy):
+		code = "busy"
+	case errors.Is(err, library.ErrClosed):
+		code = "switching"
 	case errors.As(err, &coded):
 		code = coded.Code()
 	case errors.Is(err, fsbrowse.ErrInvalid):
@@ -140,10 +148,16 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	switch code {
 	case "invalid":
 		status = 400
-	case "conflict", "busy", "nothing":
+	case "conflict", "busy", "nothing", "groupMissing":
 		status = 409
 	case "notFound":
 		status = 404
+	case "diskFull":
+		status = 507
+	case "unsupported":
+		status = 415
+	case "unreadable":
+		status = 422
 	case "libraryUnavailable", "switching", "gpuUnavailable":
 		status = 503
 	default:
@@ -155,6 +169,9 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 }
 
 func readObject(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if data, ok := r.Context().Value(bodyKey{}).([]byte); ok {
+		return data, true
+	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
 	if err != nil {
 		writeError(w, 400, "invalid", "Could not read JSON object (maximum 8 MiB).", "body")

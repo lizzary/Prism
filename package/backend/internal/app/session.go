@@ -15,6 +15,7 @@ import (
 	"prism/internal/config"
 	"prism/internal/library"
 	"prism/internal/settings"
+	"prism/internal/tui"
 )
 
 func counts(ctx context.Context, s *library.Session, files, groups *int) error {
@@ -22,6 +23,23 @@ func counts(ctx context.Context, s *library.Session, files, groups *int) error {
 		return tx.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM files), (SELECT count(*) FROM groups)").Scan(files, groups)
 	})
 }
+func (a *application) refreshCounts() {
+	res, release, err := a.Resources(a.ctx)
+	if err != nil {
+		return
+	}
+	defer release()
+	unlock, err := res.Session.Shared(res.Lifetime)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	var files, groups int
+	if err := counts(res.Lifetime, res.Session, &files, &groups); err == nil {
+		a.update(func(s *tui.Snapshot) { s.Library.Files = files; s.Library.Groups = groups })
+	}
+}
+
 func directorySize(ctx context.Context, path string) (int64, error) {
 	var size int64
 	err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
@@ -118,7 +136,15 @@ func (a *application) closeGallery(ctx context.Context) error {
 	if a.session == nil {
 		return nil
 	}
-	err := a.session.Close(ctx)
+	a.endResources()
+	<-a.maintenanceDone
+	a.requests.Wait()
+	if err := a.scheduler.CancelSession(ctx, a.session.Path); err != nil {
+		return err
+	}
+	a.resources.Ingest.Wait()
+	err := errors.Join(a.resources.Gallery.CloseFiles(), a.session.Close(ctx))
+	a.resources = nil
 	a.session = nil
 	return err
 }
@@ -136,9 +162,6 @@ func (a *application) switchGallery(ctx context.Context, target string, patch []
 	if a.session != nil {
 		old := a.values
 		inherit = &old
-		if err := a.scheduler.CancelSession(ctx, a.session.Path); err != nil {
-			return nil, err
-		}
 	}
 	if err := a.closeGallery(context.WithoutCancel(ctx)); err != nil {
 		return nil, a.restore(oldPath, err)

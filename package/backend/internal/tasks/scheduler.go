@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,7 +85,7 @@ type job struct {
 	lane, session, initiator string
 	run                      Runner
 	ctx                      context.Context
-	cancel                   context.CancelFunc
+	cancel                   context.CancelCauseFunc
 	done                     chan struct{}
 }
 
@@ -131,9 +132,22 @@ func (s *Scheduler) Unit(ctx context.Context, work func() error) error {
 }
 
 func (s *Scheduler) Submit(spec Spec, run Runner) (string, error) {
+	handle, err := s.SubmitTracked(spec, run)
+	return handle.ID, err
+}
+
+// Handle follows the job even while it is queued. Upload receivers use the
+// context to stop reading request bodies when the task ends.
+type Handle struct {
+	ID      string
+	Context context.Context
+	Done    <-chan struct{}
+}
+
+func (s *Scheduler) SubmitTracked(spec Spec, run Runner) (Handle, error) {
 	kind, ok := taskTypes[spec.Type]
 	if !ok || run == nil {
-		return "", fmt.Errorf("invalid task type or runner: %q", spec.Type)
+		return Handle{}, fmt.Errorf("invalid task type or runner: %q", spec.Type)
 	}
 	if spec.Unit == "" {
 		spec.Unit = "files"
@@ -142,14 +156,14 @@ func (s *Scheduler) Submit(spec Spec, run Runner) (string, error) {
 		}
 	}
 	if (spec.Unit != "files" && spec.Unit != "bytes") || spec.Total < 0 {
-		return "", errors.New("invalid task progress units or total")
+		return Handle{}, errors.New("invalid task progress units or total")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return "", errors.New("task scheduler is shutting down")
+		return Handle{}, errors.New("task scheduler is shutting down")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	if spec.Stage == "" {
 		spec.Stage = kind.stage
 	}
@@ -157,7 +171,7 @@ func (s *Scheduler) Submit(spec Spec, run Runner) (string, error) {
 		lane: kind.lane, session: spec.Session, initiator: spec.Initiator,
 		run: run, ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		task: Task{
-			ID: "t_" + ulid.Make().String(), Type: spec.Type, State: "queued", Stage: spec.Stage,
+			ID: "t_" + strings.ToLower(ulid.Make().String()), Type: spec.Type, State: "queued", Stage: spec.Stage,
 			Unit: spec.Unit, Total: spec.Total, Kinds: slices.Clone(spec.Kinds),
 			Groups: slices.Clone(spec.Groups), CreatedAt: time.Now(),
 		},
@@ -175,7 +189,7 @@ func (s *Scheduler) Submit(spec Spec, run Runner) (string, error) {
 	s.active = append(s.active, j)
 	s.startNext(kind.lane)
 	s.publish()
-	return j.task.ID, nil
+	return Handle{j.task.ID, ctx, j.done}, nil
 }
 
 // startNext is called under mu. A running job is always the first in its lane.
@@ -207,7 +221,10 @@ func (s *Scheduler) execute(j *job) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		j.task.Result = result
+		var external Failure
 		switch {
+		case errors.As(context.Cause(j.ctx), &external):
+			j.task.State, j.task.Error = "failed", &external
 		case panicked == nil && j.ctx.Err() != nil:
 			j.task.State = "canceled"
 		case err != nil:
@@ -313,7 +330,7 @@ func (s *Scheduler) archive(j *job) {
 	now := time.Now()
 	j.task.FinishedAt = &now
 	s.log.Info("Task finished", "task", j.task.ID, "type", j.task.Type, "state", j.task.State)
-	j.cancel()
+	j.cancel(nil)
 	close(j.done)
 	i := slices.Index(s.active, j)
 	s.active = slices.Delete(s.active, i, i+1)
@@ -324,10 +341,28 @@ func (s *Scheduler) archive(j *job) {
 }
 
 func (s *Scheduler) cancelJob(j *job) {
-	j.cancel()
+	j.cancel(nil)
 	if j.task.State == "queued" {
 		j.task.State = "canceled"
 		s.archive(j)
+	}
+}
+
+// Fail stops a task whose input has failed, including a queued upload.
+func (s *Scheduler) Fail(id string, failure Failure) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.active {
+		if j.task.ID != id || j.ctx.Err() != nil {
+			continue
+		}
+		j.cancel(failure)
+		if j.task.State == "queued" {
+			j.task.State, j.task.Error = "failed", &failure
+			s.archive(j)
+		}
+		s.publish()
+		return
 	}
 }
 

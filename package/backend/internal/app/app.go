@@ -13,8 +13,11 @@ import (
 
 	"prism/internal/config"
 	"prism/internal/events"
+	"prism/internal/gallery"
 	"prism/internal/httpapi"
+	"prism/internal/ingest"
 	"prism/internal/library"
+	"prism/internal/media"
 	"prism/internal/platform"
 	"prism/internal/settings"
 	"prism/internal/store"
@@ -27,15 +30,19 @@ type application struct {
 	logger *slog.Logger
 	ctx    context.Context
 	// op serializes all configuration/session mutations, including shutdown.
-	op        *semaphore.Weighted
-	cfg       config.Config
-	session   *library.Session
-	stopCount context.CancelFunc
-	countDone chan struct{}
-	values    settings.Values
-	switching atomic.Bool
-	bus       *events.Bus
-	scheduler *tasks.Scheduler
+	op              *semaphore.Weighted
+	cfg             config.Config
+	session         *library.Session
+	resources       *httpapi.Resources
+	endResources    context.CancelFunc
+	maintenanceDone <-chan struct{}
+	requests        sync.WaitGroup
+	stopCount       context.CancelFunc
+	countDone       chan struct{}
+	values          settings.Values
+	switching       atomic.Bool
+	bus             *events.Bus
+	scheduler       *tasks.Scheduler
 
 	mu       sync.RWMutex
 	state    tui.Snapshot
@@ -240,6 +247,18 @@ func (a *application) Settings(ctx context.Context) (any, error) {
 	}
 	return a.merged(), nil
 }
+
+func (a *application) Resources(ctx context.Context) (*httpapi.Resources, func(), error) {
+	if err := a.lock(ctx); err != nil {
+		return nil, nil, err
+	}
+	defer a.op.Release(1)
+	if a.resources == nil {
+		return nil, nil, &failure{"libraryUnavailable", "", errors.New("gallery unavailable")}
+	}
+	a.requests.Add(1)
+	return a.resources, a.requests.Done, nil
+}
 func (a *application) attach(ctx context.Context, path string, inherit *settings.Values) error {
 	session, err := library.Open(ctx, path, tasks.Parallelism(a.cfg.Performance.Parallelism))
 	if err != nil {
@@ -249,6 +268,18 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 	if err != nil {
 		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
 	}
+	g := gallery.New(session, a.bus)
+	if err := media.Recover(ctx, session.Path, session.Store); err != nil {
+		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+	}
+	if err := g.RecoverFiles(ctx); err != nil {
+		return errors.Join(err, g.CloseFiles(), session.Close(context.WithoutCancel(ctx)))
+	}
+	lifetime, cancel := context.WithCancel(a.ctx)
+	m := media.New(lifetime, session.Path, filepath.Join(a.home, "dependence"))
+	a.resources = &httpapi.Resources{Session: session, Gallery: g, Media: m, Ingest: ingest.New(session, g, m, a.scheduler, a.bus, a.logger), Lifetime: lifetime}
+	a.endResources = cancel
+	a.maintenanceDone = startMediaMaintenance(a.resources, a.scheduler, a.logger)
 	a.session, a.values = session, values
 	a.update(func(s *tui.Snapshot) { s.Library = tui.Library{Path: session.Path, Size: -1} })
 	a.logger.Info("Opened gallery", "module", "library", "path", session.Path)

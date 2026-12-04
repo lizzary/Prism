@@ -437,7 +437,7 @@ func (m *model) moving() bool {
 
 // look is the state of the mark's light at this moment.
 func (m *model) look() markLook {
-	l := markLook{reveal: 1, pulse: -1, dim: m.dimNow()}
+	l := markLook{reveal: 1, pulse: -1, dim: m.dimNow(), time: m.now.Sub(m.started).Seconds()}
 	switch {
 	case m.snap.Phase == Starting:
 		// a faint thread of light feels its way towards the prism while Prism starts

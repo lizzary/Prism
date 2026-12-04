@@ -47,7 +47,7 @@ type copy struct {
 	moreTasks                                                                 func(n int) string
 	left                                                                      func(d string) string
 
-	log, logOpen string
+	log, logKey string
 
 	startSteps [3]string
 	stopSteps  [4]string
@@ -153,7 +153,7 @@ var english = copy{
 	moreTasks: func(n int) string { return fmt.Sprintf("+%d more", n) },
 	left:      func(d string) string { return "about " + d + " left" },
 
-	log: "Log", logOpen: "open",
+	log: "Log", logKey: "log",
 
 	startSteps: [3]string{"Reading config.toml", "Opening the gallery", "Starting the web server"},
 	stopSteps:  [4]string{"Finishing requests", "Stopping tasks", "Closing the gallery", "Unloading models"},
@@ -304,7 +304,7 @@ var chinese = copy{
 	moreTasks: func(n int) string { return fmt.Sprintf("还有 %d 个", n) },
 	left:      func(d string) string { return "约剩 " + d },
 
-	log: "日志", logOpen: "打开",
+	log: "日志", logKey: "日志",
 
 	startSteps: [3]string{"读取 config.toml", "打开图库", "启动网页服务"},
 	stopSteps:  [4]string{"等待请求完成", "停止任务", "关闭图库", "卸载模型"},

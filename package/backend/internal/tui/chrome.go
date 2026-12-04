@@ -208,7 +208,7 @@ func (m *model) drawHints(c *canvas, y int) {
 func (m *model) generalHints() string {
 	t := m.t
 	if m.page == pageHome {
-		return "o " + t.open + " · c " + t.copyKey + " · / " + t.commands + " · ? " + t.help + " · q " + t.quit
+		return "o " + t.open + " · c " + t.copyKey + " · l " + t.logKey + " · / " + t.commands + " · ? " + t.help + " · q " + t.quit
 	}
 	return "Esc " + t.back + " · / " + t.commands + " · q " + t.quit
 }

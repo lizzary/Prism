@@ -29,9 +29,8 @@ type row struct {
 }
 
 type panel struct {
-	title  string
-	accent color.RGBA // the ray the panel's rule is lit by
-	rows   []row
+	title string
+	rows  []row
 }
 
 func (m *model) drawHome(c *canvas, bottom int) {
@@ -39,12 +38,17 @@ func (m *model) drawHome(c *canvas, bottom int) {
 	if m.h >= 26 {
 		y = 1
 	}
-	y = m.drawHomeHeader(c, y)
+	size := m.markSize()
+	y = m.drawHomeHeader(c, y, size)
 	if p := m.snap.Library.Problem; p != nil && m.snap.Phase == Running {
 		y = m.drawProblem(c, y+1, *p)
 	}
 	panels := m.panels()
 	cols := m.panelColumns()
+	if size == markLarge && m.accessLineFits() {
+		// the access switches already sit beside the large mark
+		panels, cols = panels[1:], 2
+	}
 	// keep room below for the tasks' title and two tasks (or the startup steps)
 	room := bottom - 1 - y - 1 - 4
 	if cols == 1 {
@@ -61,15 +65,30 @@ func (m *model) drawHome(c *canvas, bottom int) {
 	switch m.snap.Phase {
 	case Starting:
 		m.drawSteps(c, y, bottom-1, m.t.starting, m.t.startSteps[:])
-		return
 	case Stopping:
 		m.drawSteps(c, y, bottom-1, m.t.stopping, m.t.stopSteps[:])
-		return
+	default:
+		m.drawHomeTasks(c, y, bottom-1)
 	}
-	y = m.drawHomeTasks(c, y, bottom-1)
-	if bottom-1-y >= 4 {
-		m.drawRecentLog(c, y+1, bottom-1)
+}
+
+type markSize int
+
+const (
+	markNone markSize = iota
+	markSmall
+	markLarge
+)
+
+// markSize picks the mark the terminal has room for.
+func (m *model) markSize() markSize {
+	switch {
+	case m.w >= 100 && m.h >= 27:
+		return markLarge
+	case m.w >= 72 && m.h >= 20:
+		return markSmall
 	}
+	return markNone
 }
 
 // drawProblem draws why the gallery could not be opened and what to do, across the page, and returns the row
@@ -103,30 +122,85 @@ func (m *model) drawProblem(c *canvas, y int, p Problem) int {
 }
 
 // drawHomeHeader draws the mark and the lines beside it, and returns the row after them.
-func (m *model) drawHomeHeader(c *canvas, y int) int {
-	big := m.w >= 72 && m.h >= 20
-	x := margin
-	if big {
+func (m *model) drawHomeHeader(c *canvas, y int, size markSize) int {
+	x, top, h := m.headerX(size), y, 5
+	switch size {
+	case markLarge:
+		largeMark.draw(c, margin, y, m.th, m.look())
+		top, h = y+1, largeMark.h
+	case markSmall:
 		prismMark.draw(c, margin, y, m.th, m.look())
-		x = margin + prismMark.w + markGap
-		// line the text up with the second column of panels when that is close by
-		if cols := m.panelColumns(); cols > 1 {
-			if cx := m.columns(cols)[1][0]; cx >= x && cx <= x+8 {
-				x = cx
-			}
-		}
 	}
 	// name and version, and the tabs when they fit beside them
-	nx := c.text(x, y, "Prism", m.th.pen(m.th.ink).bold())
+	nx := c.text(x, top, "Prism", m.th.pen(m.th.ink).bold())
 	if m.snap.Version != "" {
-		nx = c.text(nx+2, y, m.snap.Version, m.th.pen(m.th.ink3))
+		nx = c.text(nx+2, top, m.snap.Version, m.th.pen(m.th.ink3))
 	}
 	if nx+3 <= m.w-margin-m.tabsWidth() {
-		m.drawTabs(c, y)
+		m.drawTabs(c, top)
 	}
-	m.drawState(c, x, y+1)
-	m.drawAddressLines(c, x, y+3)
-	return y + 5 // the mark's height, and the five lines beside it
+	m.drawState(c, x, top+1)
+	m.drawAddressLines(c, x, top+3)
+	if size == markLarge && m.accessLineFits() {
+		m.drawAccessLine(c, x, top+6)
+	}
+	return y + h
+}
+
+// headerX is where the text beside the mark starts: after the mark, lined up with the second column of panels
+// when that is close by.
+func (m *model) headerX(size markSize) int {
+	var x, cols int
+	switch size {
+	case markLarge:
+		x, cols = margin+largeMark.w+markGap, 2
+	case markSmall:
+		x, cols = margin+prismMark.w+markGap, m.panelColumns()
+	default:
+		return margin
+	}
+	if cols > 1 {
+		if cx := m.columns(cols)[1][0]; cx >= x && cx <= x+8 {
+			x = cx
+		}
+	}
+	return x
+}
+
+// accessLineFits tells whether the three access switches fit on one line beside the large mark.
+func (m *model) accessLineFits() bool {
+	w := 0
+	for i, r := range m.panels()[0].rows {
+		if i > 0 {
+			w += 4
+		}
+		w += width(r.label) + 1
+		for _, sg := range r.value {
+			w += width(sg.s)
+		}
+	}
+	return m.headerX(markLarge)+w <= m.w-margin
+}
+
+// drawAccessLine draws the three access switches in one line, as the large header has room for them.
+func (m *model) drawAccessLine(c *canvas, x, y int) {
+	right := m.w - margin
+	for i, r := range m.panels()[0].rows {
+		if i > 0 {
+			x += 4
+		}
+		need := width(r.label) + 1
+		for _, sg := range r.value {
+			need += width(sg.s)
+		}
+		if x+need > right {
+			return
+		}
+		x = c.text(x, y, r.label, m.th.pen(m.th.ink3)) + 1
+		for _, sg := range r.value {
+			x = c.text(x, y, sg.s, sg.p)
+		}
+	}
 }
 
 // drawState draws the coloured dot and the word for Prism's state.
@@ -237,7 +311,7 @@ func (m *model) panels() []panel {
 
 	// Access
 	var acc panel
-	acc.title, acc.accent = t.access, m.th.star
+	acc.title = t.access
 	if !known {
 		acc.rows = []row{{label: t.serverMode, value: unknown}, {label: t.password, value: unknown}, {label: t.mcp, value: unknown}}
 	} else {
@@ -260,7 +334,7 @@ func (m *model) panels() []panel {
 
 	// Gallery
 	var gal panel
-	gal.title, gal.accent = t.gallery, m.th.rose
+	gal.title = t.gallery
 	lib := s.Library
 	folder := t.folder
 	switch {
@@ -299,7 +373,7 @@ func (m *model) panels() []panel {
 
 	// Engine
 	var eng panel
-	eng.title, eng.accent = t.engine, m.th.cobalt
+	eng.title = t.engine
 	if len(s.Deps) == 0 {
 		for _, n := range []string{"ONNX Runtime", "llama.cpp", "ffmpeg"} {
 			eng.rows = append(eng.rows, row{label: n, value: unknown})
@@ -366,6 +440,8 @@ func gridLayout(cols, n int) [][]int {
 		return [][]int{{0}, {1}, {2}}
 	case cols == 2 && n == 3:
 		return [][]int{{0, 1}, {2}}
+	case cols >= 2 && n == 2:
+		return [][]int{{0}, {1}}
 	}
 	one := make([]int, n)
 	for i := range one {
@@ -482,7 +558,7 @@ func (m *model) drawPanel(c *canvas, x, y, w, limit int, p panel) int {
 		return y
 	}
 	tx := c.text(x, y, p.title, m.th.pen(m.th.ink2).bold())
-	m.drawRule(c, tx+1, y, x+w-tx-1, p.accent)
+	m.drawRule(c, tx+1, y, x+w-tx-1)
 	y++
 	labelW := labelWidth(p)
 	for _, r := range p.rows {
@@ -760,7 +836,7 @@ func (m *model) drawTaskRow(c *canvas, y int, t Task, tc taskCols) {
 
 func (m *model) drawTaskRowStage(c *canvas, y int, t Task, tc taskCols, withStage bool) {
 	if t.State == "running" {
-		c.text(margin, y, "●", m.th.pen(m.th.star))
+		c.text(margin, y, m.spinner(), m.th.pen(m.th.star))
 	} else {
 		c.text(margin, y, "○", m.th.pen(m.th.ink4))
 	}
@@ -854,43 +930,9 @@ func (m *model) drawFinishedInline(c *canvas, x, y int, t Task) {
 	}
 }
 
-// drawRecentLog draws the newest log lines at the foot of the home page.
-func (m *model) drawRecentLog(c *canvas, y, limit int) {
-	tx := c.text(margin, y, m.t.log, m.th.pen(m.th.ink2).bold())
-	hint := "l " + m.t.logOpen
-	end := m.w - margin - width(hint) - 1
-	m.drawRule(c, tx+1, y, end-tx-1, color.RGBA{})
-	m.drawKeys(c, end+1, y, hint)
-	y++
-	n := limit - y
-	if n <= 0 {
-		return
-	}
-	var lines []Record
-	for i := len(m.records) - 1; i >= 0 && len(lines) < n; i-- {
-		if levelFor(m.records[i].Level) >= levelInfo {
-			lines = append(lines, m.records[i])
-		}
-	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		m.drawLogLine(c, margin, y, m.w-2*margin, lines[i], false)
-		y++
-	}
-}
-
-// drawRule draws a panel's hairline, lit by its ray at the start and fading towards the end.
-func (m *model) drawRule(c *canvas, x, y, w int, accent color.RGBA) {
-	if w <= 0 {
-		return
-	}
-	for i := 0; i < w; i++ {
-		col := m.th.rule
-		if accent != (color.RGBA{}) {
-			t := float64(i) / float64(max(1, w-1))
-			col = mix(m.th.rule, mix(m.th.bg, accent, 0.55), (1-t)*(1-t))
-		}
-		c.cell(x+i, y, "─", pen{fg: col})
-	}
+// drawRule draws the hairline after a section title.
+func (m *model) drawRule(c *canvas, x, y, w int) {
+	c.repeat(x, y, w, "─", m.th.pen(m.th.rule))
 }
 
 // shortCard drops a graphics card's maker words (NVIDIA, GeForce, AMD, Radeon, Intel(R)) until it fits w.

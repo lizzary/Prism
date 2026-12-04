@@ -272,21 +272,26 @@ func TestCopyComplete(t *testing.T) {
 	}
 }
 
-// TestMarkCells checks the mark: no two parts claim a cell, and every cell fits the mark's box.
+// TestMarkCells checks both marks: no two parts claim a cell, every cell fits the mark's box, and the heights.
 func TestMarkCells(t *testing.T) {
-	seen := map[[2]int]bool{}
-	for _, c := range prismMark.cells {
-		k := [2]int{c.x, c.y}
-		if seen[k] {
-			t.Errorf("cell %v is drawn twice", k)
+	for _, tc := range []struct {
+		m mark
+		h int
+	}{{prismMark, 5}, {largeMark, 8}} {
+		seen := map[[2]int]bool{}
+		for _, c := range tc.m.cells {
+			k := [2]int{c.x, c.y}
+			if seen[k] {
+				t.Errorf("cell %v is drawn twice", k)
+			}
+			seen[k] = true
+			if c.x < 0 || c.y < 0 || c.x >= tc.m.w || c.y >= tc.m.h {
+				t.Errorf("cell %v is outside %dx%d", k, tc.m.w, tc.m.h)
+			}
 		}
-		seen[k] = true
-		if c.x < 0 || c.y < 0 || c.x >= prismMark.w || c.y >= prismMark.h {
-			t.Errorf("cell %v is outside %dx%d", k, prismMark.w, prismMark.h)
+		if tc.m.h != tc.h {
+			t.Errorf("a mark is %d rows tall, want %d", tc.m.h, tc.h)
 		}
-	}
-	if prismMark.h != 5 {
-		t.Errorf("the mark is %d rows tall, want 5", prismMark.h)
 	}
 }
 

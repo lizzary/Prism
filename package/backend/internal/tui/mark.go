@@ -47,6 +47,9 @@ type markCell struct {
 	fg, bg byte    // what shows as the glyph and behind it; bg 0 is the terminal's own background
 	along  float64 // where the cell sits on the light's path: 0 the beam's tail … 1 the rays' tips; -1 the prism
 	fade   float64 // the light's strength here, before any animation
+	shade  float64 // the prism: lighter towards its tip, darker towards its base (-1 … 1)
+	glow   byte    // the prism: the light entering or leaving warms this cell's colour
+	star   float64 // a star: how bright it gets; its phase is its position
 }
 
 type mark struct {
@@ -56,7 +59,7 @@ type mark struct {
 
 var quadrants = [16]string{" ", "▘", "▝", "▀", "▖", "▌", "▞", "▛", "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█"}
 
-func buildMark(rows []string, light []lightLine) mark {
+func buildMark(rows []string, light []lightLine, stars [][3]float64) mark {
 	var m mark
 	m.h = (len(rows) + 1) / 2
 	for _, l := range light {
@@ -115,16 +118,87 @@ func buildMark(rows []string, light []lightLine) mark {
 			m.w = max(m.w, x+1)
 		}
 	}
+	// the prism is a touch lighter towards its tip; where light meets it, it takes on the light's colour
+	top, bottom := m.h, 0
+	for _, c := range m.cells {
+		if c.along < 0 {
+			top, bottom = min(top, c.y), max(bottom, c.y)
+		}
+	}
+	index := map[[2]int]int{}
+	for i, c := range m.cells {
+		index[[2]int{c.x, c.y}] = i
+	}
+	for i := range m.cells {
+		c := &m.cells[i]
+		if c.along < 0 && bottom > top {
+			c.shade = 0.5 - float64(c.y-top)/float64(bottom-top)
+		}
+	}
+	for _, l := range light {
+		x, row := int(l.x0), int(l.y0)
+		if l.key == 'y' {
+			x, row = int(l.x1)+1, int(l.y1)
+		} else {
+			x--
+		}
+		if i, ok := index[[2]int{x, row}]; ok && m.cells[i].along < 0 {
+			m.cells[i].glow = l.key
+		}
+	}
+	for _, st := range stars {
+		k := [2]int{int(st[0]), int(st[1])}
+		if taken[k] {
+			continue
+		}
+		taken[k] = true
+		m.cells = append(m.cells, markCell{x: k[0], y: k[1], glyph: "·", fg: 's', along: -1, star: st[2]})
+	}
 	return m
 }
 
-var prismMark = buildMark(prismRows, markLight)
+// prismMark is the compact mark, for terminals too small for the large one.
+var prismMark = buildMark(prismRows, markLight, nil)
+
+// The large mark, eight rows tall, for the home page of a roomy terminal: the same picture with a taller prism,
+// longer rays that fan wider, and a few stars in the night around it.
+var largeRows = []string{
+	"",
+	"",
+	".................................PF",
+	"................................PPFF",
+	"...............................PPPPFF",
+	"..............................PPPPPFFF",
+	".............................PPPPPPFFFF",
+	"............................PPPPPPPPFFFF",
+	"...........................PPPPPPPPPFFFFF",
+	"..........................PPPPPPPPPPPFFFFF",
+	".........................PPPPPPPPPPPPFFFFFF",
+	"........................PPPPPPPPPPPPPFFFFFFF",
+	".......................PPPPPPPPPPPPPPPFFFFFFF",
+	"......................PPPPPPPPPPPPPPPPFFFFFFFF",
+	".....................PPPPPPPPPPPPPPPPPPFFFFFFFF",
+	"....................PPPPPPPPPPPPPPPPPPPFFFFFFFFF",
+}
+
+var largeLight = []lightLine{
+	{key: 'y', x0: 1.5, y0: 7.55, x1: 11.5, y1: 5.3, f0: 0.08, f1: 1, a0: 0, a1: 0.4},
+	{key: 'g', x0: 20.5, y0: 3.27, x1: 41.5, y1: 0.15, f0: 1, f1: 0.14, a0: 0.45, a1: 1},
+	{key: 'r', x0: 21.5, y0: 4.27, x1: 41.5, y1: 3.92, f0: 1, f1: 0.14, a0: 0.47, a1: 1},
+	{key: 'b', x0: 22.5, y0: 5.27, x1: 41.5, y1: 7.8, f0: 1, f1: 0.14, a0: 0.49, a1: 1},
+}
+
+// largeStars are the faint stars around the large mark: cell, and how bright each is at its brightest.
+var largeStars = [][3]float64{{2, 1, 0.75}, {8, 0, 0.5}, {13, 2, 0.62}, {5, 4, 0.42}, {26, 1, 0.55}, {39, 2, 0.48}, {33, 5, 0.4}}
+
+var largeMark = buildMark(largeRows, largeLight, largeStars)
 
 // markLook is the state of the mark's light.
 type markLook struct {
 	reveal float64 // how much of the light's path is lit: 0 nothing (before it starts) … 1 all of it
 	pulse  float64 // a brighter band travelling along the path (0 … 1); below zero for none
 	dim    float64 // 0 full light … 1 the light gone (the gallery is unavailable, Prism is stopping)
+	time   float64 // seconds, for the stars' slow twinkle
 }
 
 // draw paints the mark with its top-left cell at x, y.
@@ -147,10 +221,24 @@ func (m mark) draw(c *canvas, x, y int, th theme, look markLook) {
 func (m mark) colour(mc markCell, k byte, th theme, look markLook) (color.RGBA, bool) {
 	var base color.RGBA
 	switch k {
-	case 'P':
-		return th.body, true
-	case 'F':
-		return th.facet, true
+	case 'P', 'F':
+		c := th.body
+		if k == 'F' {
+			c = th.facet
+		}
+		if mc.shade > 0 {
+			c = mix(c, th.ink, mc.shade*0.14)
+		} else {
+			c = mix(c, th.bg, -mc.shade*0.09)
+		}
+		if mc.glow != 0 && look.dim < 1 && look.reveal >= 0.4 {
+			ray := map[byte]color.RGBA{'y': th.beam, 'g': th.star, 'r': th.rose, 'b': th.cobalt}[mc.glow]
+			c = mix(c, ray, 0.3*(1-look.dim))
+		}
+		return c, true
+	case 's':
+		tw := 0.65 + 0.35*math.Sin(look.time*0.9+float64(mc.x)*1.7+float64(mc.y)*2.3)
+		return mix(th.bg, th.ink2, mc.star*tw*(1-0.6*look.dim)), true
 	case 'y':
 		base = th.beam
 	case 'g':

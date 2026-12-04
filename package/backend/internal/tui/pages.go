@@ -393,11 +393,6 @@ func litMatches(in []seg, q string, lit pen) []seg {
 	return out
 }
 
-// drawLogLine draws a record on one row, cut at the right edge.
-func (m *model) drawLogLine(c *canvas, x, y, w int, r Record, full bool) {
-	m.drawSegs(c, x, y, x+w, m.logRows(r, w, full)[0])
-}
-
 func (m *model) drawSegs(c *canvas, x, y, right int, segs []seg) {
 	for _, s := range segs {
 		if x >= right {

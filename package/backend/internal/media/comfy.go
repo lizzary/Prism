@@ -5,8 +5,8 @@ import (
 	"compress/zlib"
 	"encoding/binary"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,20 +110,27 @@ func pngJSON(kind string, data []byte, want string) []byte {
 }
 
 type graphNode struct {
-	Class  string                    `json:"class_type"`
-	Inputs map[string]jsontext.Value `json:"inputs"`
+	Class  string
+	Inputs map[string]jsontext.Value
 }
 type graph map[string]graphNode
 
 func literal(v jsontext.Value) string {
 	switch v.Kind() {
 	case '"':
-		var s string
-		if json.Unmarshal(v, &s) == nil {
-			return s
+		if len(v) < 2 || v[len(v)-1] != '"' {
+			return ""
 		}
+		if bytes.IndexByte(v, '\\') >= 0 {
+			if decoded, err := jsontext.AppendUnquote(nil, v); err == nil {
+				return string(decoded)
+			}
+		}
+		// Keep readable prompt text even when an exporter leaves a line
+		// break or an unrecognized escape in a quoted string.
+		return strings.ToValidUTF8(string(v[1:len(v)-1]), "\uFFFD")
 	case '0':
-		return string(v)
+		return strings.ToValidUTF8(string(v), "\uFFFD")
 	}
 	return ""
 }
@@ -136,12 +143,14 @@ func (g graph) resolve(input jsontext.Value, keys []string, edges []string) stri
 	for len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
-		var link []jsontext.Value
-		if json.Unmarshal(next, &link) != nil || len(link) != 2 {
+		if next.Kind() != '[' {
 			continue
 		}
-		id := literal(link[0])
-		if seen[id] {
+		// The first item identifies the upstream node. The output slot is
+		// irrelevant when looking up the node's named inputs.
+		link := bytes.TrimSpace(next[1:])
+		id := literal(link[:promptValueLen(link)])
+		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
@@ -164,9 +173,23 @@ func (g graph) resolve(input jsontext.Value, keys []string, edges []string) stri
 }
 
 func parsePrompt(data []byte) *Comfy {
-	var g graph
-	if json.Unmarshal(data, &g) != nil {
-		return nil
+	g := graph{}
+	for id, raw := range promptMembers(data) {
+		var node graphNode
+		for key, value := range promptMembers(raw) {
+			switch key {
+			case "class_type":
+				node.Class = literal(value)
+			case "inputs":
+				node.Inputs = map[string]jsontext.Value{}
+				for name, input := range promptMembers(value) {
+					node.Inputs[name] = input
+				}
+			}
+		}
+		if len(node.Inputs) > 0 {
+			g[id] = node
+		}
 	}
 	ids := []string{}
 	for id, node := range g {
@@ -203,17 +226,18 @@ func parsePrompt(data []byte) *Comfy {
 			c.Steps = &x
 		}
 		for k, dst := range map[string]**float64{"cfg": &c.CFG, "denoise": &c.Denoise} {
-			if x, err := strconv.ParseFloat(literal(input[k]), 64); err == nil {
+			if x, err := strconv.ParseFloat(literal(input[k]), 64); err == nil && !math.IsNaN(x) && !math.IsInf(x, 0) {
 				*dst = &x
 			}
 		}
 		score := 0
-		for _, ok := range []bool{c.Model != "", c.Positive != "", c.Negative != "", c.Seed != "", c.Sampler != "", c.Scheduler != "", c.Steps != nil, c.CFG != nil} {
+		fields := [...]bool{c.Model != "", c.Positive != "", c.Negative != "", c.Seed != "", c.Sampler != "", c.Scheduler != "", c.Steps != nil, c.CFG != nil, c.Denoise != nil}
+		for _, ok := range fields {
 			if ok {
 				score++
 			}
 		}
-		if score == 8 {
+		if score == len(fields) {
 			return &c
 		}
 		if score > high {
@@ -224,9 +248,10 @@ func parsePrompt(data []byte) *Comfy {
 	return best
 }
 
-// Workflow returns the bounded workflow and prompt JSON embedded in a PNG.
-func Workflow(src io.ReaderAt, size int64) map[string]jsontext.Value {
-	out := map[string]jsontext.Value{}
+// Workflow returns the embedded documents as JSON values when possible and
+// as their original text when the metadata uses non-standard JSON.
+func Workflow(src io.ReaderAt, size int64) map[string]any {
+	out := map[string]any{}
 	var header [8]byte
 	if _, err := src.ReadAt(header[:], 0); err != nil || string(header[:]) != "\x89PNG\r\n\x1a\n" {
 		return out
@@ -249,8 +274,14 @@ func Workflow(src io.ReaderAt, size int64) map[string]jsontext.Value {
 				break
 			}
 			for _, key := range []string{"workflow", "prompt"} {
-				if val := jsontext.Value(pngJSON(kind, data, key)); val.IsValid() {
+				val := jsontext.Value(pngJSON(kind, data, key))
+				if val == nil {
+					continue
+				}
+				if val.IsValid() {
 					out[key] = val
+				} else {
+					out[key] = strings.ToValidUTF8(string(val), "\uFFFD")
 				}
 			}
 		}

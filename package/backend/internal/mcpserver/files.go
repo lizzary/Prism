@@ -92,7 +92,7 @@ func (c *call) files(s *mcp.Server) {
 		files, total, err := c.Gallery.BrowseFiles(ctx, in.GroupID, in.Color, in.Order == "imported", offset, limit)
 		return map[string]any{"files": files, "total": total, "offset": offset}, err
 	})
-	register(c, s, "get_file", "Read details, tags, indexing states and optionally embedded PNG workflow and prompt JSON.", c.getFile)
+	register(c, s, "get_file", "Read details, tags, indexing states and optionally the embedded PNG workflow and prompt. Non-standard JSON is returned as text.", c.getFile)
 	register(c, s, "view_file", "View a low-quality image preview of an image or video.", func(ctx context.Context, in File) (any, error) {
 		if _, err := c.fileGroup(ctx, in.FileID); err != nil {
 			return nil, err

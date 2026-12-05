@@ -1,0 +1,43 @@
+.section { overflow: hidden; padding-top: 0; padding-bottom: clamp(90px, 13vh, 150px); }
+
+/* the mark, large: starlight in from the left, three rays out across the page */
+.light { position: relative; height: clamp(260px, 34vw, 420px); margin-bottom: -40px; pointer-events: none; }
+.light svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.glow { transform-box: fill-box; transform-origin: center; animation: breathe 6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.6; transform: scale(0.92); } }
+.travel { animation: travel 2.6s linear infinite; }
+@keyframes travel { to { stroke-dashoffset: -36; } }
+.ray { stroke-dasharray: 900; stroke-dashoffset: 900; }
+.light[data-in] .ray { animation: draw 2.4s var(--ease-out) calc(var(--d) + 300ms) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.head { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.title { font-size: clamp(44px, 6vw, 92px); font-weight: 300; line-height: 1.04; letter-spacing: -0.03em; }
+.title:global(.kai) { font-weight: 400; letter-spacing: 0.06em; line-height: 1.25; font-size: clamp(40px, 5.2vw, 80px); }
+.body { max-width: 560px; margin-top: 22px; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.7; color: var(--ink-2); }
+
+.packages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; max-width: 980px; margin: 64px auto 0; }
+.pkg {
+  display: flex;
+  flex-direction: column;
+  padding: 28px 28px 26px;
+  border-radius: var(--r-4);
+  background: linear-gradient(180deg, rgba(232, 227, 214, 0.045), rgba(232, 227, 214, 0.015));
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.pkg:first-child { box-shadow: 0 0 0 1px rgba(227, 192, 102, 0.32), 0 30px 80px -40px rgba(227, 192, 102, 0.3); }
+.pkgIcon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: var(--r-3); background: var(--star-soft); color: var(--star-ink); }
+.pkg h3 { margin-top: 20px; font-size: 21px; font-weight: 560; letter-spacing: -0.01em; }
+.pkg p { margin-top: 8px; font-size: 15px; line-height: 1.65; color: var(--ink-2); flex: 1; }
+.get { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 24px; }
+.file { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+
+.steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px 44px; margin-top: 52px; }
+.steps li { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--ink-2); }
+.steps b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 13px; font-weight: 600; color: var(--star-ink); }
+.version { margin-top: 34px; text-align: center; font-size: 13px; letter-spacing: 0.04em; color: var(--ink-3); }
+
+@media (max-width: 760px) {
+  .packages { grid-template-columns: 1fr; }
+  .steps { flex-direction: column; align-items: flex-start; max-width: 360px; margin-inline: auto; }
+}

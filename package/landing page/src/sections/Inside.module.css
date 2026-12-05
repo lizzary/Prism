@@ -1,0 +1,70 @@
+/* ------------------------------------------------------------------ the terminal */
+.terminal {
+  margin-top: 56px;
+  padding: 22px clamp(18px, 3vw, 34px) 18px;
+  border-radius: var(--r-4);
+  background: #0a0c10;
+  box-shadow: 0 0 0 1px rgba(232, 227, 214, 0.08), 0 40px 100px -40px rgba(0, 0, 0, 0.9);
+  color: #d8d3c6;
+  font-size: 14px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.tabs { display: flex; justify-content: flex-end; gap: 22px; font-size: 13.5px; color: #6c717b; }
+.tabs [data-on] { color: #f0e9d8; box-shadow: 0 2px 0 #e3c066; }
+.tabs b { font-weight: 400; color: #4c515b; }
+.top { display: grid; grid-template-columns: minmax(260px, 420px) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; margin-top: 6px; }
+.mark { width: 100%; height: auto; }
+.lightCell { animation: pulse 3.2s linear infinite; animation-delay: calc(var(--a) * 1.6s - 3.2s); }
+@keyframes pulse { 0%, 30%, 100% { filter: none; } 12% { filter: brightness(1.8) drop-shadow(0 0 3px #f1d27a); } }
+.star { animation: twinkle 3.6s ease-in-out infinite; animation-delay: var(--d); }
+@keyframes twinkle { 50% { opacity: 0.12; } }
+
+.info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.info b { font-weight: 600; color: #f6f0de; margin-right: 10px; }
+.dim { color: #6c717b; margin-left: 8px; }
+.on { display: inline-flex; align-items: center; gap: 7px; font-style: normal; color: #82b490; }
+.on i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.addr { display: flex; gap: 14px; flex-wrap: wrap; }
+.addr u { text-decoration-color: rgba(246, 240, 222, 0.5); text-underline-offset: 3px; color: #f6f0de; font-weight: 600; }
+.label { display: inline-block; min-width: 128px; color: #8c919b; }
+.switches { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 10px; }
+
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 22px; }
+.panels h4, .tasks h4 { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: 14px; font-weight: 600; color: #f0e9d8; }
+.panels h4::after, .tasks h4::after { content: ''; flex: 1; height: 1px; background: rgba(232, 227, 214, 0.14); }
+.tasks { margin-top: 18px; }
+.task { display: grid; grid-template-columns: 18px auto auto minmax(80px, 1fr) auto; align-items: center; gap: 14px; }
+.task b { font-weight: 500; color: #f0e9d8; }
+.task .dim { margin-left: 0; }
+/* the braille spinner the terminal turns while a task runs */
+.spin { width: 10px; height: 15px; fill: #e3c066; }
+.spin g { opacity: 0; animation: spin 0.8s steps(1) infinite; animation-delay: calc(var(--i) * 80ms); }
+@keyframes spin { 0% { opacity: 1; } 10%, 100% { opacity: 0; } }
+.progress { position: relative; height: 2px; background: rgba(232, 227, 214, 0.12); }
+.progress i { position: absolute; inset: 0 auto 0 0; width: 43%; background: #e3c066; animation: grow 14s linear infinite; }
+@keyframes grow { from { width: 38%; } to { width: 58%; } }
+.count { color: #adb0b8; }
+.cmd { display: flex; gap: 10px; margin-top: 22px; padding: 6px 10px; border-radius: 3px; background: rgba(232, 227, 214, 0.05); color: #6c717b; }
+.cmd span { color: #e3c066; }
+.hint { margin-top: 6px; padding: 0 10px; font-size: 13px; color: #6c717b; }
+
+/* ------------------------------------------------------------------ what it does */
+.numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 64px; }
+.numbers li { display: flex; flex-direction: column; gap: 12px; padding-top: 22px; border-top: 1px solid var(--line-2); }
+.numbers b { font-size: clamp(40px, 4.6vw, 64px); font-weight: 300; line-height: 1; letter-spacing: -0.03em; color: var(--ink); }
+.numbers span { max-width: 300px; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-top: 44px; }
+.stack { display: flex; flex-wrap: wrap; gap: 8px; }
+.stack li { padding: 5px 11px; border-radius: var(--r-2); box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 13px; color: var(--ink-2); }
+.measured { font-size: 12.5px; color: var(--ink-3); }
+
+@media (max-width: 860px) {
+  .top, .panels { grid-template-columns: 1fr; }
+  .label { min-width: 100px; }
+  .task { grid-template-columns: 18px 1fr auto; }
+  .task .dim, .progress { display: none; }
+  .numbers { grid-template-columns: 1fr; gap: 24px; }
+  .tabs span:not([data-on]) { display: none; }
+}

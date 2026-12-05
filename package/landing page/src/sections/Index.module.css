@@ -1,0 +1,57 @@
+.section { padding-bottom: clamp(48px, 8vh, 96px); }
+
+/* the night over the measures, as over the app's index page */
+.band { position: relative; margin-top: 56px; height: 330px; }
+.scaled { position: absolute; left: 0; top: 0; height: 330px; transform-origin: 0 0; }
+.svg { position: absolute; inset: 0; overflow: visible; }
+.prismGlow { transform-box: fill-box; transform-origin: center; animation: breathe 5s ease-in-out infinite; }
+.band[data-running] .prismGlow { animation-duration: 1.6s; }
+@keyframes breathe { 50% { opacity: 0.55; transform: scale(0.9); } }
+.travel { animation: travel 2.2s linear infinite; }
+.band[data-running] .travel { animation-duration: 0.8s; }
+@keyframes travel { to { stroke-dashoffset: -32; } }
+.ray { filter: drop-shadow(0 0 6px var(--ray)); }
+.spark { filter: drop-shadow(0 0 8px #f1d27a) drop-shadow(0 0 3px #fff); animation: spark 900ms ease-in-out infinite; }
+@keyframes spark { 50% { r: 7; } }
+
+.label {
+  position: absolute;
+  right: 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  white-space: nowrap;
+}
+.label b { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 560; color: var(--ink); }
+.label b svg { color: var(--ray); }
+.models { font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.state { display: inline-flex; gap: 12px; margin-left: auto; font-size: 12.5px; }
+.state em { font-style: normal; color: var(--ink-2); }
+.state .stale { color: #dc8f84; }
+.state .ok { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); animation: okIn 500ms var(--ease-back) both; }
+@keyframes okIn { from { opacity: 0; transform: scale(0.8); } }
+
+.foot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 40px; margin-top: 30px; padding-left: 380px; }
+.action { display: flex; align-items: center; gap: 18px; }
+.action > a, .action > button { min-width: 290px; }
+.busy { pointer-events: none; }
+.waiting { font-size: 13.5px; color: var(--ink-3); }
+.rule { display: flex; align-items: center; gap: 12px; max-width: 560px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+.rule > svg { flex-shrink: 0; color: var(--star); }
+.stepper { display: inline-flex; align-items: center; gap: 2px; margin: 0 4px; padding: 1px 3px; border-radius: var(--r-2); background: var(--field); box-shadow: 0 0 0 1px var(--line) inset; vertical-align: middle; }
+.stepper button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; color: var(--ink-3); }
+.stepper button:hover { background: var(--hover); color: var(--ink); }
+.stepper b { min-width: 24px; text-align: center; font-weight: 600; color: var(--ink); }
+
+/* under a drawing scaled too far for its own words */
+.legend { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.legend li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.legend b { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 560; }
+.legend b svg { color: var(--ray); }
+.legend .state { margin-left: 0; }
+
+@media (max-width: 900px) {
+  .foot { grid-template-columns: 1fr; gap: 20px; padding-left: 0; }
+  .action { flex-wrap: wrap; }
+  .models { display: none; }
+}

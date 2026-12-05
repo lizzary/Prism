@@ -1,0 +1,30 @@
+/* The project's three faces (subsets built by `npm run fonts`). The Chinese faces cover only CJK characters, so an
+   English visitor never downloads them; they arrive with the first Chinese text. */
+@font-face {
+  font-family: 'Prism Jakarta';
+  src: url('../assets/fonts/jakarta.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Prism Rounded';
+  src: url('../assets/fonts/rounded.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+@font-face {
+  font-family: 'Prism Kai';
+  src: url('../assets/fonts/kai.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+/* in Chinese text, these marks come from the Chinese face: a doubled dash that joins, quotes at full width */
+@font-face {
+  font-family: 'Prism Rounded Punct';
+  src: url('../assets/fonts/rounded.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+2014, U+2018-2019, U+201C-201D, U+2026;
+}

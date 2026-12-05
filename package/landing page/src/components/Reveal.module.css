@@ -1,0 +1,8 @@
+/* children marked .r (or the whole block) rise into place one after another */
+.reveal :global(.r), .reveal:not(:has(:global(.r))) {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 900ms var(--ease-out), transform 1100ms var(--ease-out);
+  transition-delay: calc(var(--i, 0) * 90ms);
+}
+.reveal[data-in] :global(.r), .reveal[data-in]:not(:has(:global(.r))) { opacity: 1; transform: none; }

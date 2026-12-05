@@ -1,0 +1,160 @@
+.hero { position: relative; height: 100svh; min-height: 600px; color: #f6f0de; }
+/* the scroll track the painting travels along into the window */
+.hero[data-morph] { height: 235vh; }
+
+.stage { position: sticky; top: 0; height: 100svh; min-height: 600px; overflow: hidden; isolation: isolate; }
+.hero[data-morph] .stage { height: 100vh; }
+
+/* the night left round the window once the painting draws back: a quiet sky of its own */
+.sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1px 1px at 12% 18%, rgba(246, 240, 222, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 82% 12%, rgba(246, 240, 222, 0.4), transparent 60%),
+    radial-gradient(1.2px 1.2px at 64% 28%, rgba(233, 196, 96, 0.55), transparent 60%),
+    radial-gradient(1px 1px at 30% 6%, rgba(246, 240, 222, 0.35), transparent 60%),
+    radial-gradient(1px 1px at 92% 44%, rgba(246, 240, 222, 0.3), transparent 60%),
+    radial-gradient(1px 1px at 4% 52%, rgba(246, 240, 222, 0.3), transparent 60%),
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(43, 60, 110, 0.32), transparent 70%),
+    var(--page);
+}
+
+.paint { position: absolute; inset: 0; transform-origin: 0 0; }
+.paint > div:first-child { position: absolute; inset: 0; }
+
+/* the headline's own shade on the painting, as the app shades its greeting */
+.veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 58% 78% at 14% 48%, rgba(8, 13, 32, 0.62), rgba(8, 13, 32, 0) 72%),
+    linear-gradient(180deg, rgba(8, 13, 32, 0.4), rgba(8, 13, 32, 0) 24%);
+  opacity: calc(1 - var(--f, 0));
+}
+.hero:not([data-morph]) .stage::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 22%;
+  background: linear-gradient(180deg, transparent, var(--page));
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ the words */
+.copy {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: max(var(--gutter), calc((100vw - var(--maxw)) / 2));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(660px, calc(100vw - 2 * var(--gutter)));
+  padding-top: calc(var(--bar-h) * 0.6);
+  pointer-events: none;
+}
+.copy a { pointer-events: auto; }
+.title {
+  font-size: clamp(46px, 6.4vw, 104px);
+  font-weight: 300;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  text-shadow: 0 2px 40px rgba(6, 10, 30, 0.5), 0 1px 2px rgba(6, 10, 30, 0.35);
+  animation: rise 1300ms var(--ease-out) 150ms both;
+}
+.title:global(.kai) { font-weight: 400; font-size: clamp(40px, 5.4vw, 86px); line-height: 1.22; letter-spacing: 0.04em; white-space: pre-line; }
+.lead {
+  max-width: 540px;
+  margin-top: 26px;
+  font-size: clamp(16px, 1.25vw, 19px);
+  line-height: 1.7;
+  color: rgba(246, 240, 222, 0.88);
+  text-shadow: 0 1px 18px rgba(6, 10, 30, 0.7);
+  animation: rise 1300ms var(--ease-out) 320ms both;
+}
+:lang(zh-CN) .lead { line-height: 1.95; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 38px; animation: rise 1300ms var(--ease-out) 480ms both; }
+.meta { margin-top: 20px; font-size: 13px; letter-spacing: 0.05em; color: rgba(246, 240, 222, 0.62); text-shadow: 0 1px 10px rgba(6, 10, 30, 0.8); animation: rise 1300ms var(--ease-out) 620ms both; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+
+/* an invitation to touch the painting: once it is there */
+.hint {
+  position: absolute;
+  z-index: 2;
+  left: max(var(--gutter), calc((100vw - var(--maxw)) / 2));
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  color: rgba(246, 240, 222, 0.66);
+  text-shadow: 0 1px 10px rgba(6, 10, 30, 0.9);
+  opacity: 0;
+  transition: opacity 1200ms var(--ease-out) 1800ms;
+}
+.hint[data-on] { opacity: calc(1 - var(--f, 0) * 3); }
+.hint i {
+  width: 9px;
+  height: 9px;
+  background: #e9c460;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  filter: drop-shadow(0 0 4px rgba(233, 196, 96, 0.9));
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+@keyframes twinkle { 50% { transform: scale(0.6) rotate(20deg); opacity: 0.55; } }
+
+/* a thread of light running down: there is more below */
+.cue { position: absolute; z-index: 2; left: 50%; bottom: 26px; width: 30px; height: 56px; margin-left: -15px; opacity: calc(1 - var(--f, 0) * 4); }
+.cue span { position: absolute; left: 14px; top: 4px; width: 2px; height: 48px; border-radius: 1px; background: rgba(246, 240, 222, 0.18); overflow: hidden; }
+.cue span::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, transparent, #f1d27a);
+  box-shadow: 0 0 8px rgba(241, 210, 122, 0.8);
+  animation: fall 2.2s var(--ease-in-out) infinite;
+}
+@keyframes fall { from { top: -16px; } to { top: 48px; } }
+
+/* ------------------------------------------------------------------ the app's window */
+.window {
+  position: absolute;
+  z-index: 3;
+  border-radius: 12px 12px 0 0;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+  pointer-events: none;
+  --w: 0;
+}
+.window::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 50px 120px -40px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(246, 240, 222, 0.1);
+  opacity: clamp(0, calc(var(--w) * 2), 1);
+}
+.view { position: relative; width: 1440px; overflow: hidden; border-radius: 12px 12px 0 0; transform-origin: 0 0; }
+
+/* each part of the home page arrives in turn */
+.window [data-part='bar'] { opacity: clamp(0, calc((var(--w) - 0.25) * 4), 1); transform: translateY(calc((1 - clamp(0, calc((var(--w) - 0.25) * 4), 1)) * -18px)); }
+.window [data-part='greet'] { opacity: clamp(0, calc((var(--w) - 0.4) * 4), 1); transform: translateY(calc((1 - clamp(0, calc((var(--w) - 0.4) * 4), 1)) * 22px)); }
+.window [data-part='cards'] { opacity: clamp(0, calc((var(--w) - 0.55) * 4), 1); transform: translateY(calc((1 - clamp(0, calc((var(--w) - 0.55) * 4), 1)) * 26px)); }
+.window [data-part='wall'] { transform: translateY(calc((1 - clamp(0, calc(var(--w) * 1.5), 1)) * 70vh)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .title, .lead, .actions, .meta { animation: none; }
+}
+@media (max-width: 720px) {
+  .copy { justify-content: flex-end; padding-bottom: 120px; }
+  .veil { background: linear-gradient(0deg, rgba(8, 13, 32, 0.78) 10%, rgba(8, 13, 32, 0.2) 70%, rgba(8, 13, 32, 0.35)); }
+  .hint { display: none; }
+}

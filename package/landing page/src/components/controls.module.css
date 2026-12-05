@@ -1,0 +1,122 @@
+/* ------------------------------------------------------------------ buttons (as in the app) */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-radius: var(--r-2);
+  font-weight: 560;
+  letter-spacing: 0.01em;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1), box-shadow var(--dur-2), transform var(--dur-1) var(--ease-out), opacity var(--dur-1);
+  user-select: none;
+}
+.btn:active { transform: translateY(1px); }
+.sm { height: 30px; padding: 0 12px; font-size: 13px; gap: 6px; }
+.md { height: 38px; padding: 0 16px; font-size: 14px; }
+.lg { height: 48px; padding: 0 24px; font-size: 15.5px; gap: 10px; border-radius: var(--r-3); }
+.iconRight { margin-right: -3px; opacity: 0.75; transition: transform 320ms var(--ease-out); }
+.btn:hover .iconRight { transform: translateX(3px); }
+
+.primary { background: var(--primary); color: var(--on-primary); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 1px 2px rgba(0, 0, 0, 0.12); }
+.primary:hover { background: var(--primary-hover); }
+.secondary { background: var(--bg-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2) inset, var(--shadow-1); }
+.secondary:hover { box-shadow: 0 0 0 1px var(--ink-4) inset, var(--shadow-1); }
+.ghost { color: var(--ink-2); }
+.ghost:hover { background: var(--hover); color: var(--ink); }
+.quiet { color: var(--ink-3); padding-inline: 8px; }
+.quiet:hover { color: var(--ink); }
+
+/* on the painting: cream on smoked glass */
+.onArt {
+  color: #f6f1e4;
+  background: rgba(12, 18, 38, 0.36);
+  box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.18) inset;
+  backdrop-filter: blur(10px) saturate(1.1);
+}
+.onArt:hover { background: rgba(12, 18, 38, 0.52); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.3) inset; }
+.onArtPrimary { background: #f3e7c6; color: #1c2440; box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 250, 236, 0.5) inset; }
+.onArtPrimary:hover { background: #fbf0d2; }
+
+/* ------------------------------------------------------------------ segmented */
+.seg {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--r-3);
+  background: var(--field);
+  isolation: isolate;
+}
+.segInd {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: calc(var(--r-3) - 2px);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--line);
+  transition: transform 360ms var(--ease-out), width 360ms var(--ease-out);
+  z-index: -1;
+}
+.segOpt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: calc(var(--r-3) - 2px);
+  color: var(--ink-3);
+  font-weight: 540;
+  white-space: nowrap;
+  transition: color var(--dur-2);
+}
+.segOpt:hover { color: var(--ink-2); }
+.segOpt[data-selected='true'] { color: var(--ink); }
+.seg_md .segOpt { height: 32px; padding: 0 14px; font-size: 13.5px; }
+.seg_sm .segOpt { height: 28px; padding: 0 10px; font-size: 13px; }
+.seg_sm .segOpt:has(svg:only-child) { width: 30px; padding: 0; }
+.seg_md .segOpt:has(svg:only-child) { width: 34px; padding: 0; }
+
+/* ------------------------------------------------------------------ switch: small corners rather than a pill */
+.switch {
+  --sw-w: 38px;
+  --sw-h: 22px;
+  --sw-k: 16px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: var(--sw-w);
+  height: var(--sw-h);
+  padding: calc((var(--sw-h) - var(--sw-k)) / 2);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  transition: background-color 260ms var(--ease-out);
+}
+.sw_sm { --sw-w: 32px; --sw-h: 19px; --sw-k: 13px; border-radius: 5px; }
+.swKnob {
+  width: var(--sw-k);
+  height: var(--sw-k);
+  border-radius: 4px;
+  background: #fbf8f2;
+  box-shadow: 0 1px 2px rgba(20, 22, 30, 0.22), 0 0 0 0.5px rgba(20, 22, 30, 0.08);
+  transition: transform 340ms var(--ease-back), width 180ms var(--ease-out), background-color 260ms;
+}
+.sw_sm .swKnob { border-radius: 3px; }
+.swOn { background: var(--primary); }
+.swOn .swKnob { transform: translateX(calc(var(--sw-w) - var(--sw-h))); background: var(--on-primary); }
+.switch:active .swKnob { width: calc(var(--sw-k) + 4px); }
+.swOn:active .swKnob { transform: translateX(calc(var(--sw-w) - var(--sw-h) - 4px)); }
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--line-2) inset;
+  font: 500 11.5px/1 var(--font-sans);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}

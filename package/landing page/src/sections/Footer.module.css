@@ -1,0 +1,37 @@
+.footer { background: var(--page); border-top: 1px solid var(--line); }
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) auto auto;
+  align-items: start;
+  gap: 40px;
+  max-width: calc(var(--maxw) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 56px var(--gutter) 40px;
+}
+.brand { display: flex; flex-direction: column; gap: 14px; --logo-facet: rgba(15, 20, 40, 0.24); }
+.brand p { max-width: 320px; font-size: 14px; line-height: 1.6; color: var(--ink-3); }
+.links { display: grid; grid-template-columns: repeat(2, auto); gap: 10px 36px; }
+.links a { font-size: 14px; color: var(--ink-2); transition: color var(--dur-2); }
+.links a:hover { color: var(--ink); }
+.langs { display: flex; align-items: center; gap: 4px; color: var(--ink-3); }
+.langs svg { margin-right: 6px; }
+.langs button { height: 30px; padding: 0 10px; border-radius: var(--r-2); font-size: 13.5px; color: var(--ink-3); transition: color var(--dur-2), background-color var(--dur-2); }
+.langs button:hover { color: var(--ink); background: var(--hover); }
+.langs button[data-on] { color: var(--ink); background: var(--press); }
+.base {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  max-width: calc(var(--maxw) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 18px var(--gutter) 28px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.base a { display: inline-flex; align-items: center; gap: 6px; transition: color var(--dur-2); }
+.base a:hover { color: var(--ink); }
+
+@media (max-width: 760px) {
+  .inner { grid-template-columns: 1fr; gap: 28px; }
+}

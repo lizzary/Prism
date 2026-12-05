@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0f16">
+<title>Prism · A gallery for every picture you keep</title>
+<meta name="description" content="Prism is a local-first gallery for illustrations, AI renders and videos: groups and colour groups, search by what is in a picture, a lightbox made for looking, snapshots, and MCP for AI assistants.">
+<meta property="og:title" content="Prism · A gallery for every picture you keep">
+<meta property="og:description" content="A local-first gallery for illustrations, AI renders and videos.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<script>
+  // the language before anything paints: ?lang= wins, then the visitor's last choice; English otherwise
+  try {
+    var q = new URLSearchParams(location.search).get('lang');
+    var l = q === 'zh' || q === 'zh-CN' ? 'zh-CN' : q === 'en' ? 'en' : localStorage.getItem('prism.landing.lang');
+    if (l === 'zh-CN' || l === 'en') document.documentElement.lang = l;
+  } catch (e) {}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

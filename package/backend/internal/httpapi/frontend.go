@@ -107,7 +107,7 @@ func (f *Frontend) serve(w http.ResponseWriter, r *http.Request, log *slog.Logge
 			} else {
 				if name == "index.html" {
 					w.Header().Set("Cache-Control", "no-store")
-				} else if hashedFilename.MatchString(path.Base(name)) {
+				} else if strings.HasPrefix(name, "assets/") && hashedFilename.MatchString(path.Base(name)) {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")

@@ -138,9 +138,11 @@ function fileUrl(ref, quality) {
 export const media = {
   QUALITIES: QUALITY_LEVELS,
   url(ref, quality = 'original') {
+    // Browsers cannot reliably decode TIFF. Its full-size display copy is a lossless PNG.
+    const representation = quality === 'original' && ['tif', 'tiff'].includes(ref?.ext) ? 'display' : quality;
     const hash = ref?.contentHash || ref?.hash;
-    if (hash) return `/media/h/${encodeURIComponent(hash)}/${quality}`;
-    return fileUrl(ref, quality);
+    if (hash) return `/media/h/${encodeURIComponent(hash)}/${representation}`;
+    return fileUrl(ref, representation);
   },
   stream: (ref) => ref?.kind === 'video' ? fileUrl(ref, 'stream') : null,
 };

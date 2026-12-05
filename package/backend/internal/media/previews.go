@@ -65,7 +65,7 @@ func ValidHash(hash string) bool {
 	return err == nil
 }
 func ValidQuality(q string) bool {
-	return q == "low" || q == "medium" || q == "high" || q == "original"
+	return q == "low" || q == "medium" || q == "high" || q == "original" || q == "display"
 }
 
 func (s *Service) OpenPreview(hash, quality string) (*os.File, error) {
@@ -115,6 +115,13 @@ func (s *Service) GenerateMissing(ctx context.Context, f *os.File, hash string) 
 }
 
 func (s *Service) writePreviews(ctx context.Context, m Metadata, src image.Image, alpha bool) (string, error) {
+	// The native TIFF bytes remain the original. Cache a browser-decodable
+	// copy before downscaling so covers and the lightbox retain every pixel.
+	if m.Ext == "tiff" {
+		if err := s.encode(m.Hash, "display", src, true); err != nil {
+			return "", err
+		}
+	}
 	if m.Kind == "video" {
 		if err := s.encode(m.Hash, "original", src, false); err != nil {
 			return "", err

@@ -5,20 +5,36 @@ import { events } from '../data/api/index.js';
 
 const cache = new Map();        // key → last data
 const active = new Map();       // key → Set(refetch)
-const loadingAhead = new Map();
+const pending = new Map();
 const isBoundary = topic => topic === 'sessionEnd' || topic === 'reset';
 const invalidates = (topic, key) => isBoundary(topic) || topic === 'reconnect' || topic === 'connected' ||
   topic === 'language' || key.split('|', 1)[0].split(',').includes(topic);
 
 events.subscribe((topic) => {
   for (const key of cache.keys()) if (invalidates(topic, key)) cache.delete(key);
-  for (const key of loadingAhead.keys()) if (invalidates(topic, key)) loadingAhead.delete(key);
+  for (const key of pending.keys()) if (invalidates(topic, key)) pending.delete(key);
   // The session gate remounts the gallery at a boundary, including its active queries.
   if (isBoundary(topic)) return;
   for (const [key, set] of active) {
     if (invalidates(topic, key)) for (const fn of set) fn();
   }
 });
+
+// A prefetch, a newly opened panel and its child queries may all ask for the
+// same data. Share the request until it settles or its topics change.
+function fetchOnce(key, fetcher) {
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const work = fetcher();
+  pending.set(key, work);
+  work.then(data => {
+    if (pending.get(key) === work) {
+      cache.set(key, data);
+      pending.delete(key);
+    }
+  }, () => { if (pending.get(key) === work) pending.delete(key); });
+  return work;
+}
 
 /**
  * useQuery(key, fetcher, topics) → { data, loading, error, refetch }
@@ -38,8 +54,8 @@ export function useQuery(key, fetcher, topics = []) {
       const mine = ++seq;
       const generation = events.generation();
       setState((s) => ({ data: cache.has(full) ? cache.get(full) : s.data, loading: true, error: null }));
-      fetchRef.current().then(
-        (data) => { if (!alive || mine !== seq || generation !== events.generation()) return; cache.set(full, data); setState({ data, loading: false, error: null }); },
+      fetchOnce(full, fetchRef.current).then(
+        (data) => { if (!alive || mine !== seq || generation !== events.generation()) return; setState({ data, loading: false, error: null }); },
         (error) => { if (!alive || mine !== seq || generation !== events.generation()) return; setState((s) => ({ ...s, loading: false, error })); },
       );
     };
@@ -49,20 +65,13 @@ export function useQuery(key, fetcher, topics = []) {
     return () => { alive = false; active.get(full)?.delete(run); if (!active.get(full)?.size) active.delete(full); };
   }, [full]);
 
-  return { ...state, refetch: () => { for (const fn of active.get(full) ?? []) fn(); } };
+  return { ...state, refetch: () => { pending.delete(full); for (const fn of active.get(full) ?? []) fn(); } };
 }
 
 /** Load a query into the cache ahead of time, so the view that asks for it first renders with it at once. */
 export function prefetch(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
-  if (cache.has(full) || active.has(full) || loadingAhead.has(full)) return;
-  const work = fetcher();
-  loadingAhead.set(full, work);
-  work.then((data) => {
-    if (loadingAhead.get(full) === work && !cache.has(full)) cache.set(full, data);
-  }, () => {}).finally(() => {
-    if (loadingAhead.get(full) === work) loadingAhead.delete(full);
-  });
+  if (!cache.has(full) && !active.has(full)) fetchOnce(full, fetcher);
 }
 
 // ------------------------------------------------------------------ suspense queries (page data)

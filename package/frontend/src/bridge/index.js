@@ -318,8 +318,6 @@ export const indexActions = {
   /** Build these kinds again for the files. → { ok, taskId } | { ok: false, error } */
   reindex: api.files.reindex,
 };
-/** What the index page shows as it opens: the list of files waiting, in every group. */
-export const prefetchIndex = () => prefetch(indexFilesKey({ groupId: null, show: 'needs', kind: null, state: null, text: '' }), () => api.indexing.files({ show: 'needs' }), INDEX_TOPICS);
 
 // ------------------------------------------------------------------ statistics
 /** Storage parts, bucket labels, metrics, time ranges and calendar arithmetic for the statistics page. */

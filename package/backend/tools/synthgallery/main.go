@@ -108,7 +108,7 @@ func generateFiles(ctx context.Context, tx *sql.Tx, root, id string, offset, cou
 	}
 	_, err = tx.ExecContext(ctx, `WITH RECURSIVE nums(n) AS (VALUES(?) UNION ALL SELECT n+1 FROM nums WHERE n<?)
 		INSERT INTO files(seq,id,group_id,name,stored_name,search_name,ext,kind,width,height,size,content_hash,tone,created_at,imported_at)
-		SELECT n,printf('f_%06d',n),?,printf('image_%06d',n),printf('image_%06d.jpg',n),printf('image_%06d.jpg',n),
+		SELECT n,printf('f_%06d',n),?,printf('image_%06d',n),printf('image_%06d.jpg',n),printf('image %06d.jpg',n),
 		'jpg','image',64,64,?,?,'#808060',?,? FROM nums`, offset+1, offset+count, id, jpegData.Len(), hash, now, now)
 	return err
 }

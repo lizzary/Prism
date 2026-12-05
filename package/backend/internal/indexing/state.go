@@ -489,9 +489,11 @@ func (s *Service) Files(group, show, kind, status, q string) (gallery.Table, err
 		g := s.groups[id]
 		for _, f := range g.files {
 			ref := f.ref
-			name := gallery.Normalize(ref.Name + "." + ref.Ext)
-			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(name, w) }) {
-				continue
+			if len(words) > 0 {
+				name := gallery.Normalize(ref.Name + "." + ref.Ext)
+				if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(name, w) }) {
+					continue
+				}
 			}
 			a := s.states(f)
 			needs := []string{}

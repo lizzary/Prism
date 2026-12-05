@@ -337,7 +337,11 @@ func TestVideoContainersAndRotation(t *testing.T) {
 	for _, container := range []struct{ ext, format, brand string }{{"mov", "mov", "qt  "}, {"mkv", "matroska", ""}, {"mp4", "mp4", "isom"}, {"m4v", "mp4", "M4V "}} {
 		t.Run(container.ext, func(t *testing.T) {
 			source := filepath.Join(dir, container.ext+".tmp")
-			args := []string{"-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=blue:s=64x32:r=4", "-t", "1", "-c:v", "mpeg4", "-metadata", "creation_time=2023-02-01T04:00:00Z", "-f", container.format}
+			rate := "4"
+			if container.ext == "mp4" {
+				rate = "1" // The only frame starts before the preferred poster timestamp.
+			}
+			args := []string{"-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=blue:s=64x32:r=" + rate, "-t", "1", "-c:v", "mpeg4", "-metadata", "creation_time=2023-02-01T04:00:00Z", "-f", container.format}
 			if container.brand != "" {
 				args = append(args, "-brand", container.brand)
 			}

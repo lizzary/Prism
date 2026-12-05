@@ -98,6 +98,9 @@ func historyPreview(ctx context.Context, res *Resources, hash, quality string) (
 	}
 	defer r.Close()
 	ext := strings.ToLower(filepath.Ext(name))
+	if quality == "display" && !media.IsTIFF(name) {
+		return media.Asset{}, "", fs.ErrNotExist
+	}
 	f, err := os.CreateTemp(filepath.Join(res.Session.Path, "temp"), "snapshot-preview-*"+ext)
 	if err != nil {
 		return media.Asset{}, "", err
@@ -136,7 +139,7 @@ func historyPreview(ctx context.Context, res *Resources, hash, quality string) (
 // Some Windows installations lack MIME registrations for WebM and Matroska.
 var mediaTypes = map[string]string{
 	".jpg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
-	".webp": "image/webp", ".tiff": "image/tiff", ".bmp": "image/bmp",
+	".webp": "image/webp", ".tiff": "image/tiff", ".tif": "image/tiff", ".bmp": "image/bmp",
 	".webm": "video/webm", ".mp4": "video/mp4", ".m4v": "video/mp4",
 	".mkv": "video/x-matroska", ".mov": "video/quicktime",
 }

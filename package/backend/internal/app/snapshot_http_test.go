@@ -4,10 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/image/tiff"
 
 	"prism/internal/gallery"
 	"prism/internal/media"
@@ -20,10 +23,13 @@ func TestSnapshotArchiveRoundTripHTTP(t *testing.T) {
 	c.request("POST", "/api/groups", map[string]string{"name": "watercolors"}, 200, &group)
 	c.request("POST", "/api/groups", map[string]string{"name": "unsaved"}, 200, &other)
 	var original bytes.Buffer
-	if err := png.Encode(&original, image.NewGray(image.Rect(0, 0, 3, 4))); err != nil {
+	src := image.NewNRGBA64(image.Rect(0, 0, 3, 1700))
+	pixel := color.NRGBA64{R: 1234, G: 54321, B: 23456, A: 44271}
+	src.SetNRGBA64(2, 1, pixel)
+	if err := tiff.Encode(&original, src, nil); err != nil {
 		t.Fatal(err)
 	}
-	c.upload(group.ID, []string{"画.png"}, [][]byte{original.Bytes()}, false)
+	c.upload(group.ID, []string{"画.tiff"}, [][]byte{original.Bytes()}, false)
 	g := "/api/groups/" + group.ID
 	var page struct {
 		Files gallery.Table `json:"files"`
@@ -130,6 +136,14 @@ func TestSnapshotArchiveRoundTripHTTP(t *testing.T) {
 	}
 	if got := dest.request("GET", "/media/h/"+hash+"/original", nil, 200, nil); !bytes.Equal(got, original.Bytes()) {
 		t.Fatal("historical original differs")
+	}
+	display := dest.request("GET", "/media/h/"+hash+"/display", nil, 200, nil)
+	rendered, err := png.Decode(bytes.NewReader(display))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rendered.Bounds() != src.Bounds() || rendered.At(2, 1) != pixel {
+		t.Fatalf("historical TIFF display lost pixels: %v, %v", rendered.Bounds(), rendered.At(2, 1))
 	}
 	dest.request("GET", "/media/h/"+hash+"/low", nil, 200, nil)
 	verify(dest, first, "first", "blue")

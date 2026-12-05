@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -105,6 +106,44 @@ def check_guest(addresses, password):
     raise RuntimeError("The WSL guest could not log in through any advertised LAN address.")
 
 
+def check_hosted(browser, base, frontend):
+    assert b"<html" in request(browser, base + "/")
+    checked = 0
+    for file in frontend.rglob("*"):
+        if not file.is_file():
+            continue
+        path = file.relative_to(frontend).as_posix()
+        url = "/" if path == "index.html" else "/" + urllib.parse.quote(path)
+        with browser.open(base + url, timeout=5) as response:
+            assert response.read() == file.read_bytes(), path
+            cache = response.headers.get("Cache-Control", "")
+            if path == "index.html":
+                assert "no-store" in cache, path
+            elif path.startswith("fonts/"):
+                assert "immutable" not in cache, path
+        checked += 1
+    request(browser, base + "/absent-resource.js", status=404)
+    print(f"Hosted {checked} installed files byte-for-byte.")
+
+
+def check_api_only(root, base):
+    # Only change the extracted copy in this check's temporary directory.
+    frontend = root / "frontend"
+    frontend.rename(root / "saved-frontend")
+    for case in ("missing frontend", "missing index", "unreadable index"):
+        if case == "missing index":
+            frontend.mkdir()
+        elif case == "unreadable index":
+            (frontend / "index.html").mkdir()
+        with server(root, base) as (browser, _):
+            assert b"API-only" in request(browser, base + "/"), case
+            info = request(browser, base + "/api/info")
+            assert not info["frontend"] and info["library"]["available"], case
+            request(browser, base + "/api/access")
+            request(browser, base + "/absent-resource.js", status=404)
+        print(f"API-only fallback passed with {case}.")
+
+
 def check(archive, version, lan, wsl):
     with tempfile.TemporaryDirectory(prefix="prism-release-") as temp:
         root = Path(temp) / "Prism"
@@ -126,7 +165,7 @@ def check(archive, version, lan, wsl):
             info = request(browser, base + "/api/info")
             assert info["version"] == version and info["library"]["available"] and info["frontend"], info
             assert all(d["available"] for d in info["dependencies"]), info["dependencies"]
-            assert b"<html" in request(browser, base + "/")
+            check_hosted(browser, base, root / "frontend")
             assert request(browser, base + "/api/access")["firstRun"]
             request(browser, base + "/api/setup", "POST", {"password": password, "server": lan, "mcp": True}, 204)
             request(client(), base + "/api/info", status=401)
@@ -158,6 +197,7 @@ def check(archive, version, lan, wsl):
             request(browser, base + "/api/info")
             print("Terminal commands /mcp, /lan and /reset_pwd passed.")
         assert (root / "data/prism.db").is_file() and list((root / "logs").glob("*.log"))
+        check_api_only(root, base)
 
 
 if __name__ == "__main__":

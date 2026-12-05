@@ -1,5 +1,6 @@
 """Measure a fresh Prism process on a disposable 100k-file gallery (Windows)."""
 import argparse
+import gzip
 import io
 import json
 import os
@@ -30,6 +31,49 @@ def images():
     return samples
 
 
+def timed(label, operation, count=5):
+    times = []
+    for i in range(count):
+        start = time.perf_counter()
+        result = operation(i)
+        times.append((time.perf_counter() - start) * 1000)
+    print(f"{label}: first {times[0]:.2f} ms; mean {statistics.mean(times):.2f} ms ({count} calls)", flush=True)
+    return result
+
+
+def measure_pages(request):
+    # Exercise the same compact tables and version poll as the hosted frontend.
+    home = timed("home", lambda _: request("/api/home"))
+    if home["stats"]["fileCount"] != 100000:
+        raise RuntimeError("expected the fresh 100k-file fixture")
+    path = "/api/groups/g_001/page"
+    page = timed("group page (50k rows)", lambda _: request(path), 3)
+    if len(page["files"]["rows"]) != 50000 or len(page["configs"][0]["colorGroups"]) != 150:
+        raise RuntimeError("incomplete group page")
+    version = page["version"]
+    del page
+    poll = timed("group poll", lambda _: request(f"{path}?since={version}"), 20)
+    if poll != {"version": version, "unchanged": True}:
+        raise RuntimeError(f"expected unchanged poll at version {version}")
+    board = timed("board filename lookup", lambda _: request("/api/groups/g_001/find?q=image_000001"))
+    if [hit["id"] for hit in board["files"]] != ["f_000001"]:
+        raise RuntimeError("board lookup missed the fixture file")
+    search = timed("tag search", lambda _: request("/api/search", {"text": "subject 37", "domains": {"tags": True}}, "POST"))
+    if search["total"] != 1000 or not search["files"]:
+        raise RuntimeError("unexpected tag search result")
+    scope = timed("whole-gallery scope", lambda _: request("/api/stats/scope"))
+    overview = timed("index overview", lambda _: request("/api/index"))
+    if scope["files"] != 100000 or overview["total"] != 100000:
+        raise RuntimeError("statistics or index omitted fixture files")
+    waiting = timed("index initial list (100k rows)", lambda _: request("/api/index/files?show=needed"), 3)
+    if len(waiting["rows"]) != 100000:
+        raise RuntimeError("initial index list omitted fixture files")
+    del waiting
+    files = timed("index filtered list", lambda _: request("/api/index/files?group=g_001&show=needed&q=image_000001"))
+    if len(files["rows"]) != 1 or files["rows"][0][files["columns"].index("id")] != "f_000001":
+        raise RuntimeError("index file filter missed the fixture file")
+
+
 def measure(binary, gallery, home):
     samples = images()
     with socket.socket() as sock:
@@ -55,18 +99,13 @@ def measure(binary, gallery, home):
         if data is not None and not isinstance(data, bytes):
             body = json.dumps(data).encode()
             content_type = "application/json"
-        req = urllib.request.Request(url + path, data=body, method=method, headers={"Content-Type": content_type})
+        req = urllib.request.Request(url + path, data=body, method=method,
+                                     headers={"Content-Type": content_type, "Accept-Encoding": "gzip"})
         with http.open(req, timeout=timeout) as response:
             raw = response.read()
+            if response.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
             return json.loads(raw) if raw else None
-
-    def timed(label, f, count):
-        times = []
-        for i in range(count):
-            t = time.perf_counter()
-            f(i)
-            times.append((time.perf_counter() - t) * 1000)
-        print(f"{label}: first {times[0]:.2f} ms; mean {statistics.mean(times):.2f} ms ({count} calls)", flush=True)
 
     try:
         # Poll TCP directly: WinSock may wait a second before refusing a connection.
@@ -89,10 +128,9 @@ def measure(binary, gallery, home):
             if process.cpu_percent(interval=1) < 5:
                 break
         print(f"idle working set: {process.memory_info().rss / 2**20:.1f} MiB", flush=True)
-        timed("home", lambda _: request("/api/home"), 5)
+        measure_pages(request)
         timed("file detail", lambda _: request("/api/files/f_000001"), 5)
         timed("file edit", lambda i: request("/api/files/f_000001", {"note": f"performance {i}"}, "PATCH"), 5)
-        timed("scope", lambda _: request("/api/stats/scope"), 5)
         request("/api/settings", {"indexing": {"upload": {"on": False}}}, "PATCH")
         group = request("/api/groups", {"name": "Ingest benchmark"}, "POST")["id"]
         manifest = [{"name": f"upload_{i}.jpg", "size": len(data), "type": "image/jpeg"}

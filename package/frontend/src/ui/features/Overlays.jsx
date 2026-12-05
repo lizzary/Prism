@@ -1,8 +1,7 @@
-// Every overlay of the app. Their code (and the data they show first) is fetched once the page has settled, or as
-// soon as the pointer heads for one of their entries (any element with `data-overlay="name"`): by the time an
-// overlay is opened it is ready, so even the first opening comes in with its animation.
+// Warm the panel code during idle time. Fetch panel data on intent so opening a group
+// doesn't also query every tag, snapshot and statistic in the gallery.
 import { Component, useEffect, useReducer } from 'react';
-import { prefetchBackup, prefetchExport, prefetchIndex, prefetchMcp, prefetchSearch, prefetchSettings, prefetchStats, prefetchTagIndex } from '../../bridge/index.js';
+import { prefetchBackup, prefetchExport, prefetchMcp, prefetchSearch, prefetchSettings, prefetchStats, prefetchTagIndex } from '../../bridge/index.js';
 import { useOverlayStack, useOverlays } from '../../app/shell.jsx';
 
 const load = {
@@ -19,14 +18,13 @@ const load = {
   welcome: () => import('./welcome/WelcomeDialog.jsx'),
 };
 const prefetch = {
-  search: prefetchSearch, tags: prefetchTagIndex, settings: prefetchSettings, export: prefetchExport, backup: prefetchBackup, mcp: prefetchMcp, index: prefetchIndex, stats: prefetchStats,
+  search: prefetchSearch, tags: prefetchTagIndex, settings: prefetchSettings, export: prefetchExport, backup: prefetchBackup, mcp: prefetchMcp, stats: prefetchStats,
 };
 
 const panels = {};          // name → component, once its code is in
 const pending = {};         // name → promise while it loads
 function fetchPanel(name) {
   if (!load[name]) return Promise.resolve();
-  prefetch[name]?.();
   pending[name] ??= load[name]().then((m) => { panels[name] = m.default; }, () => { delete pending[name]; });
   return pending[name];
 }
@@ -39,7 +37,10 @@ export function Overlays() {
   useEffect(() => {
     const idle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 800));
     const id = idle(() => Object.keys(load).forEach(fetchPanel), { timeout: 1500 });
-    const intent = (e) => { const name = e.target.closest?.('[data-overlay]')?.dataset.overlay; if (name) fetchPanel(name); };
+    const intent = (e) => {
+      const name = e.target.closest?.('[data-overlay]')?.dataset.overlay;
+      if (name) { prefetch[name]?.(); fetchPanel(name); }
+    };
     document.addEventListener('pointerover', intent, { passive: true });
     document.addEventListener('focusin', intent);
     return () => {

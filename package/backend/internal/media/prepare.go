@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	_ "image/gif"
 	"io"
@@ -255,7 +254,14 @@ func oriented(src image.Image, o int) image.Image {
 	if o >= 5 {
 		dw, dh = h, w
 	}
-	out := image.NewNRGBA(image.Rect(0, 0, dw, dh))
+	bounds := image.Rect(0, 0, dw, dh)
+	var out draw.Image
+	switch src.(type) {
+	case *image.Gray16, *image.RGBA64, *image.NRGBA64:
+		out = image.NewNRGBA64(bounds)
+	default:
+		out = image.NewNRGBA(bounds)
+	}
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			var dx, dy int
@@ -275,7 +281,7 @@ func oriented(src image.Image, o int) image.Image {
 			case 8:
 				dx, dy = y, w-1-x
 			}
-			out.SetNRGBA(dx, dy, color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA))
+			out.Set(dx, dy, src.At(b.Min.X+x, b.Min.Y+y))
 		}
 	}
 	return out

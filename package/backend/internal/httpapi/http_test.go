@@ -143,7 +143,16 @@ func TestEndpointsAndGuards(t *testing.T) {
 
 func TestGzipAndFrontend(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{"index.html": "<html>Prism</html>", "bundle-Ab01xy67.js": "export default 1"} {
+	for _, subdir := range []string{"assets", "fonts"} {
+		if err := os.Mkdir(filepath.Join(dir, subdir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{
+		"index.html":                         "<html>Prism</html>",
+		"assets/bundle-Ab01xy67.js":          "export default 1",
+		"fonts/PlusJakartaSans-Variable.ttf": "font",
+	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +183,8 @@ func TestGzipAndFrontend(t *testing.T) {
 		contains, cache string
 	}{
 		{"/", 200, "Prism", "no-store"},
-		{"/bundle-Ab01xy67.js", 200, "export default", "immutable"},
+		{"/assets/bundle-Ab01xy67.js", 200, "export default", "immutable"},
+		{"/fonts/PlusJakartaSans-Variable.ttf", 200, "font", "no-cache"},
 		{"/no-such-route", 404, "notFound", "no-store"},
 		{"/../config.toml", 404, "notFound", "no-store"},
 	} {

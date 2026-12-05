@@ -119,8 +119,17 @@ func (s *Service) video(ctx context.Context, path string, m *Metadata) (image.Im
 			break
 		}
 	}
-	args = append(args, "-nostdin", "-ss", strconv.FormatFloat(min(0.6, duration/3), 'f', 6, 64), "-i", path, "-map", fmt.Sprintf("0:%d", video.Index), "-frames:v", "1", "-an", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2", "pipe:1")
-	poster, err := limitedOutput(s.command(ctx, "ffmpeg", args...), int64(m.Width)*int64(m.Height)*4+(1<<20))
+	frameAt := func(seconds float64) ([]byte, error) {
+		frameArgs := append(args, "-nostdin", "-ss", strconv.FormatFloat(seconds, 'f', 6, 64), "-i", path, "-map", fmt.Sprintf("0:%d", video.Index), "-frames:v", "1", "-an", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2", "pipe:1")
+		return limitedOutput(s.command(ctx, "ffmpeg", frameArgs...), int64(m.Width)*int64(m.Height)*4+(1<<20))
+	}
+	at := min(0.6, duration/3)
+	poster, err := frameAt(at)
+	// A single frame can span the full duration. Seeking past its timestamp
+	// leaves no frame to encode, even though the clip plays normally.
+	if len(poster) == 0 && at > 0 && ctx.Err() == nil {
+		poster, err = frameAt(0)
+	}
 	if err != nil {
 		return nil, err
 	}

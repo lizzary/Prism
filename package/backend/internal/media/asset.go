@@ -6,11 +6,19 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"prism/internal/store"
 )
 
 var ErrNeedsPreview = errors.New("preview needs generation")
+
+// PNG display copies are only needed for TIFF originals.
+func IsTIFF(name string) bool {
+	ext := filepath.Ext(name)
+	return strings.EqualFold(ext, ".tif") || strings.EqualFold(ext, ".tiff")
+}
 
 // Asset holds an open handle to a single content revision. It can be streamed
 // after releasing the gallery lock even if its pathname is later replaced.
@@ -49,6 +57,9 @@ func (s *Service) Resolve(ctx context.Context, db *store.Store, root, id, hash, 
 	}
 	if !ValidHash(hash) {
 		return Asset{}, errors.New("invalid stored content hash")
+	}
+	if quality == "display" && !IsTIFF(name) {
+		return Asset{}, fs.ErrNotExist
 	}
 	if quality == "stream" || (quality == "original" && kind == "image") {
 		if quality == "stream" && kind != "video" {

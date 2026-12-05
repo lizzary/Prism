@@ -72,7 +72,7 @@ var kinds = []string{"tagging", "embedding", "metadata"}
 
 func Defaults() Values {
 	return Values{
-		Language: "en", Conflict: "keep", GPU: true, Whiteboard: "auto",
+		Language: "en", Conflict: "keep", Whiteboard: "auto",
 		DownloadName: []Segment{{Type: "key", Kind: "data", ID: "file.name"}},
 		Indexing: Indexing{
 			Upload: Upload{On: true, Kinds: slices.Clone(kinds)},

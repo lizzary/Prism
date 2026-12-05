@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"prism/internal/events"
+	"prism/internal/gpuinference"
 	"prism/internal/indexing"
 	"prism/internal/models"
 	"prism/internal/tasks"
@@ -27,6 +28,8 @@ type Application interface {
 	browserAccess
 	DismissReminder(context.Context, string, bool) (indexing.ReminderOptions, error)
 	ModelList() models.List
+	GPUInference() gpuinference.Status
+	StartGPUInference(context.Context, string, string) (string, error)
 	DownloadModel(context.Context, string, bool) (string, error)
 	UseModel(context.Context, string) (*string, error)
 	Resources(context.Context) (*Resources, func(), error)
@@ -74,6 +77,7 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 	s := &server{app: app, bus: bus, tasks: scheduler, log: log.With("module", "httpapi"), stopping: stopping}
 	mux := http.NewServeMux()
 	s.modelRoutes(mux)
+	s.gpuInferenceRoutes(mux)
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
 		s.result(w, r, app.Info(), nil)
 	})

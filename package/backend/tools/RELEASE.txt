@@ -5,18 +5,22 @@ The terminal shows the actual URL. Type /quit to shut down.
 Configuration, logs and the default gallery are created on first launch.
 This build includes the project frontend at its current integration stage.
 
-Choose the windows-x64 package for CPU inference and turn GPU off in gallery
-settings. The windows-x64-cuda package also supports NVIDIA GPU inference
-with ONNX Runtime's CUDA execution provider. Before enabling GPU, install a
-compatible NVIDIA display driver, the 64-bit CUDA 12.8 or later 12.x runtime
-(including cuBLAS, cuBLASLt and cuFFT), and cuDNN 9.x for CUDA 12. Add their DLL
-directories to PATH and restart Prism. CUDA initialization errors are reported
-as gpuUnavailable. Turn GPU off to use CPU inference. Model weights are
-installed separately.
+The Windows x64 package includes CPU inference and the media tools. New galleries
+use CPU inference by default. Model weights are installed separately.
+
+Optional NVIDIA acceleration is managed through /api/gpu-inference. Run a
+check, select a compatible device by its UUID, and submit an installation task.
+The backend selects an ONNX Runtime GPU package for the driver and existing
+cuBLAS, cuBLASLt, cuFFT and cuDNN 9 libraries visible to Prism. It downloads
+187,934,177 bytes for CUDA 12.8+ (12.x), or 206,656,242 bytes for CUDA 13.
+After a successful GPU inference check, files are installed in
+dependence/gpuInference. Enable GPU in the gallery settings to use them.
+The backend API also supports deleting or redownloading this installation.
 
 ONNX Runtime 1.26.0 (MIT)
 https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.26.0
-CUDA variant: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Windows/1.26.0
+Optional CUDA 12 runtime: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Windows/1.26.0
+Optional CUDA 13 runtime: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Windows/1.27.0
 CUDA requirements: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
 llama.cpp v1.1.1, nightly b12977 (MIT)
 https://github.com/ggml-org/llama.cpp/releases/tag/b12977
@@ -24,5 +28,6 @@ FFmpeg and ffprobe 9.1 are Gyan's static GPLv3 essentials build.
 Binary distribution: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
 Build information and source: https://www.gyan.dev/ffmpeg/builds/
 FFmpeg source: https://git.ffmpeg.org/gitweb/ffmpeg.git/tag/n9.1
-The corresponding license texts are in dependence/licenses.
+The corresponding license texts are in dependence/licenses. Downloaded GPU
+runtime licenses are under dependence/gpuInference.
 The required Microsoft Visual C++ x64 runtime DLLs are included in dependence/.

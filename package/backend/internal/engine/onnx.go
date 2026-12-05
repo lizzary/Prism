@@ -9,15 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
 	ort "github.com/yalue/onnxruntime_go"
+	"prism/internal/gpuinference"
 )
 
 var (
 	ErrMissing        = errors.New("engineMissing")
-	ErrGPUUnavailable = errors.New("gpuUnavailable")
+	ErrGPUUnavailable = gpuinference.ErrGPUUnavailable
 )
 
 // onnxruntime_go v1.31.0 ships the ORT 1.26.0 C API headers.
@@ -26,6 +28,7 @@ const ONNXVersion = "1.26.0"
 var onnx struct {
 	sync.Mutex
 	path     string
+	version  string
 	sessions int
 }
 
@@ -57,10 +60,10 @@ func libraryPath(dir, name string) (string, error) {
 func ProbeONNX(dir string) (string, error) {
 	onnx.Lock()
 	defer onnx.Unlock()
-	return probeONNX(dir)
+	return probeONNX(dir, false)
 }
 
-func probeONNX(dir string) (string, error) {
+func probeONNX(dir string, gpu bool) (string, error) {
 	path, err := libraryPath(dir, "onnxruntime")
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrMissing, err)
@@ -69,13 +72,14 @@ func probeONNX(dir string) (string, error) {
 		if onnx.path != path {
 			return "", fmt.Errorf("%w: ONNX Runtime already initialized from %s", ErrMissing, onnx.path)
 		}
-		return ONNXVersion, nil
+		return onnx.version, nil
 	}
-	if err := initONNXEnvironment(path); err != nil {
-		return "", fmt.Errorf("%w: require ONNX Runtime %s: %w", ErrMissing, ONNXVersion, err)
+	version, err := initONNXEnvironment(path, gpu)
+	if err != nil {
+		return "", fmt.Errorf("%w: ONNX Runtime: %w", ErrMissing, err)
 	}
-	onnx.path = path
-	return ONNXVersion, nil
+	onnx.path, onnx.version = path, version
+	return version, nil
 }
 
 type Port struct {
@@ -94,6 +98,7 @@ type Tensor struct {
 type Session struct {
 	mu              sync.Mutex
 	session         *ort.DynamicAdvancedSession
+	worker          *gpuSession
 	Inputs, Outputs []Port
 }
 
@@ -124,9 +129,9 @@ func ports(info []ort.InputOutputInfo) ([]Port, []string, error) {
 	return result, names, nil
 }
 
-func configure(o *ort.SessionOptions, gpu bool, parallelism int) error {
+func configure(o *ort.SessionOptions, device, parallelism int) error {
 	intra := max(1, parallelism/2)
-	if gpu {
+	if device >= 0 {
 		intra = 1
 	}
 	if err := o.SetIntraOpNumThreads(intra); err != nil {
@@ -135,7 +140,7 @@ func configure(o *ort.SessionOptions, gpu bool, parallelism int) error {
 	if err := o.SetInterOpNumThreads(1); err != nil {
 		return err
 	}
-	if !gpu {
+	if device < 0 {
 		return nil
 	}
 	cuda, err := ort.NewCUDAProviderOptions()
@@ -143,6 +148,9 @@ func configure(o *ort.SessionOptions, gpu bool, parallelism int) error {
 		return fmt.Errorf("%w: CUDA: %w", ErrGPUUnavailable, err)
 	}
 	defer cuda.Destroy()
+	if err := cuda.Update(map[string]string{"device_id": strconv.Itoa(device)}); err != nil {
+		return fmt.Errorf("%w: CUDA device %d: %w", ErrGPUUnavailable, device, err)
+	}
 	if err := o.AppendExecutionProviderCUDA(cuda); err != nil {
 		return fmt.Errorf("%w: CUDA: %w", ErrGPUUnavailable, err)
 	}
@@ -151,9 +159,17 @@ func configure(o *ort.SessionOptions, gpu bool, parallelism int) error {
 
 // OpenONNX opens a CPU session or a CUDA session using the packaged provider.
 func OpenONNX(dir, path string, gpu bool, parallelism int, disabledOptimizers ...string) (*Session, error) {
+	if gpu {
+		return openGPUWorker(dir, path, parallelism, disabledOptimizers)
+	}
+	return openNativeONNX(dir, path, -1, parallelism, disabledOptimizers)
+}
+
+func openNativeONNX(dir, path string, device, parallelism int, disabledOptimizers []string) (*Session, error) {
 	onnx.Lock()
 	defer onnx.Unlock()
-	if _, err := probeONNX(dir); err != nil {
+	gpu := device >= 0
+	if _, err := probeONNX(dir, gpu); err != nil {
 		return nil, err
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -164,7 +180,7 @@ func OpenONNX(dir, path string, gpu bool, parallelism int, disabledOptimizers ..
 		return nil, err
 	}
 	defer o.Destroy()
-	if err = configure(o, gpu, parallelism); err != nil {
+	if err = configure(o, device, parallelism); err != nil {
 		return nil, err
 	}
 	if len(disabledOptimizers) > 0 {
@@ -197,9 +213,9 @@ func sessionError(gpu bool, err error) error {
 	// loading and device creation can be deferred until session creation.
 	if gpu {
 		detail := strings.ToLower(err.Error())
-		for _, component := range []string{"cuda", "cudnn", "cublas", "cufft", "execution provider", "executionprovider"} {
+		for _, component := range []string{"cuda", "cudnn", "cublas", "cufft", "gpu memory", "execution provider", "executionprovider"} {
 			if strings.Contains(detail, component) {
-				return fmt.Errorf("%w: CUDA session creation: %w", ErrGPUUnavailable, err)
+				return fmt.Errorf("%w: %w", ErrGPUUnavailable, err)
 			}
 		}
 	}
@@ -209,6 +225,11 @@ func sessionError(gpu bool, err error) error {
 func (s *Session) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.worker != nil {
+		err := s.worker.close()
+		s.worker = nil
+		return err
+	}
 	if s.session == nil {
 		return nil
 	}
@@ -233,7 +254,7 @@ func Close() error {
 	if onnx.path == "" {
 		return nil
 	}
-	onnx.path = ""
+	onnx.path, onnx.version = "", ""
 	return ort.DestroyEnvironment()
 }
 
@@ -273,6 +294,9 @@ func (s *Session) Run(ctx context.Context, inputs []Tensor) ([]Tensor, error) {
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if s.worker != nil {
+		return s.worker.run(ctx, inputs)
 	}
 	if s.session == nil {
 		return nil, errors.New("ONNX session is closed")

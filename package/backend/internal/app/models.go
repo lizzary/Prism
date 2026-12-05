@@ -5,6 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
+	"prism/internal/engine"
+	"prism/internal/gpuinference"
 	"prism/internal/models"
 	"prism/internal/settings"
 	"prism/internal/tasks"
@@ -18,6 +20,7 @@ func (a *application) initModels() {
 	})
 	a.mu.Lock()
 	a.models = service
+	a.gpuInference = gpuinference.New(filepath.Join(a.home, "dependence"), a.scheduler, service.WithGPUChange, engine.VerifyGPUAt)
 	a.mu.Unlock()
 }
 
@@ -34,6 +37,16 @@ func (a *application) syncModelSelection() {
 }
 
 func (a *application) ModelList() models.List { return a.models.List() }
+
+func (a *application) GPUInference() gpuinference.Status { return a.gpuInference.Status() }
+
+func (a *application) StartGPUInference(ctx context.Context, action, deviceID string) (string, error) {
+	if err := a.lock(ctx); err != nil {
+		return "", err
+	}
+	defer a.op.Release(1)
+	return a.gpuInference.Start(action, deviceID)
+}
 
 func (a *application) DownloadModel(ctx context.Context, id string, again bool) (string, error) {
 	if err := a.lock(ctx); err != nil {

@@ -59,23 +59,18 @@ jobs:
           $redist = (Get-Content -Raw "$vs/VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").Trim()
           $crt = Get-Item "$vs/VC/Redist/MSVC/$redist/x64/Microsoft.VC*.CRT"
           $dependence = New-Item -ItemType Directory -Path "$common/dependence"
-          # Imported by the pinned ONNX Runtime and llama.cpp binaries in both packages.
+          # Imported by the pinned ONNX Runtime and llama.cpp binaries.
           foreach ($name in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
             Copy-Item -LiteralPath (Join-Path $crt.FullName $name) -Destination $dependence.FullName
           }
 
-      - name: Package CPU and CUDA distributions
+      - name: Package Windows x64 distribution
         run: |
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/prism-zips"
-          foreach ($variant in 'cpu', 'cuda') {
-            $stage = "$env:RUNNER_TEMP/prism-$variant"
-            Copy-Item -Recurse -LiteralPath "$env:RUNNER_TEMP/prism-common" -Destination $stage
-            $cuda = $variant -eq 'cuda'
-            ./package/backend/tools/prepare-dependence.ps1 -Destination "$stage/dependence" -CUDA:$cuda
-            $suffix = if ($cuda) { '-cuda' } else { '' }
-            $zip = "$output/Prism-$env:PRISM_VERSION-windows-x64$suffix.zip"
-            [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
-          }
+          $stage = "$env:RUNNER_TEMP/prism-common"
+          ./package/backend/tools/prepare-dependence.ps1 -Destination "$stage/dependence"
+          $zip = "$output/Prism-$env:PRISM_VERSION-windows-x64.zip"
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
 
       - uses: actions/upload-artifact@v7
         with:
@@ -95,13 +90,13 @@ jobs:
         with:
           name: windows-x64-packages
           path: packages
-      - name: Publish both packages to the tag's release
+      - name: Publish the Windows package
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           shopt -s failglob
-          archives=(packages/*-windows-x64.zip packages/*-windows-x64-cuda.zip)
+          archives=(packages/*-windows-x64.zip)
           if release=$(gh release view --json isDraft,assets -- "$GITHUB_REF_NAME"); then
             for archive in "${archives[@]}"; do
               # A retry can find a draft with one upload already completed.

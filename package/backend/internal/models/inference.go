@@ -33,12 +33,13 @@ type modelSlot struct {
 // Session is borrowed for the duration of a WithModel callback. Prepare runs in
 // the caller's work unit. Images and Text share a serialized inference worker.
 type Session struct {
-	id     string
-	gpu    bool
-	driver inferenceDriver
-	work   chan inferenceInput
-	done   chan struct{}
-	timer  *time.Timer
+	id        string
+	gpu       bool
+	gpuFailed atomic.Bool
+	driver    inferenceDriver
+	work      chan inferenceInput
+	done      chan struct{}
+	timer     *time.Timer
 }
 
 type LoadedModel struct {
@@ -75,6 +76,41 @@ func (slot *modelSlot) markActive(active bool) {
 	slot.view.Store(&updated)
 }
 
+const allGPUAccess = 1 << 60
+
+// WithGPUChange admits no new GPU borrowers until the change finishes. An
+// existing borrower keeps its model (and worker process) until it releases
+// its lease. CPU borrowers do not participate in the semaphore.
+func (s *Service) WithGPUChange(ctx context.Context, change func() error) error {
+	if err := s.gpuAccess.Acquire(ctx, allGPUAccess); err != nil {
+		return err
+	}
+	defer s.gpuAccess.Release(allGPUAccess)
+	for _, slot := range s.slots {
+		// No GPU load can begin while the exclusive lease is held. In
+		// particular, an unrelated CPU graph may be loading under slot.Lock.
+		if view := slot.view.Load(); view == nil || view.Device != "CUDA" {
+			continue
+		}
+		slot.Lock()
+		if slot.loaded != nil && slot.loaded.gpu {
+			slot.unload()
+		}
+		slot.Unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := change(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	clear(s.gpuFailures)
+	s.publishLocked()
+	s.mu.Unlock()
+	return nil
+}
+
 func (s *Service) WithModel(ctx context.Context, id string, gpu bool, work func(*Session) error) error {
 	spec, ok := s.byID[id]
 	if !ok {
@@ -91,17 +127,31 @@ func (s *Service) WithModel(ctx context.Context, id string, gpu bool, work func(
 			return ErrConflict
 		}
 		current := slot.loaded
-		if current == nil || current.id != id || current.gpu != gpu {
-			if slot.users > 0 {
-				drained := slot.drained
-				slot.Unlock()
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-drained:
-					continue
-				}
+		reload := current == nil || current.id != id || current.gpu != gpu || current.gpuFailed.Load()
+		if reload && slot.users > 0 {
+			drained := slot.drained
+			slot.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-drained:
+				continue
 			}
+		}
+		if gpu {
+			// Only count a borrower once its slot is ready. Never wait for
+			// a writer while holding the slot the writer may need to unload.
+			if !s.gpuAccess.TryAcquire(1) {
+				slot.Unlock()
+				if err := s.gpuAccess.Acquire(ctx, 1); err != nil {
+					return err
+				}
+				s.gpuAccess.Release(1)
+				continue
+			}
+			defer s.gpuAccess.Release(1)
+		}
+		if reload {
 			if err := s.load(slot, spec, gpu); err != nil {
 				slot.Unlock()
 				return err
@@ -125,7 +175,12 @@ func (s *Service) WithModel(ctx context.Context, id string, gpu bool, work func(
 				current.timer.Reset(s.idle)
 			}
 		}()
-		return work(current)
+		err := work(current)
+		if gpu && (errors.Is(err, engine.ErrGPUUnavailable) || current.gpuFailed.Load()) {
+			current.gpuFailed.Store(true)
+			s.recordGPUFailure(id, true)
+		}
+		return err
 	}
 }
 func (s *Service) available(id string) bool {
@@ -133,6 +188,16 @@ func (s *Service) available(id string) bool {
 	defer s.mu.Unlock()
 	return !s.closed && s.readyLocked(id)
 }
+
+func (s *Service) recordGPUFailure(id string, failed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gpuFailures[id] != failed {
+		s.gpuFailures[id] = failed
+		s.publishLocked()
+	}
+}
+
 func (s *Service) load(slot *modelSlot, spec Spec, gpu bool) error {
 	slot.unload()
 	dir := filepath.Join(s.opts.Directory, spec.ID)
@@ -148,13 +213,7 @@ func (s *Service) load(slot *modelSlot, spec Spec, gpu bool) error {
 	// Device enumeration is only a name lookup. Remember the provider's actual
 	// initialization result per model, and publish a recovery on a later GPU load.
 	if gpu && (err == nil || errors.Is(err, engine.ErrGPUUnavailable)) {
-		s.mu.Lock()
-		failed := err != nil
-		if s.gpuFailures[spec.ID] != failed {
-			s.gpuFailures[spec.ID] = failed
-			s.publishLocked()
-		}
-		s.mu.Unlock()
+		s.recordGPUFailure(spec.ID, err != nil)
 	}
 	if err != nil {
 		return err
@@ -245,6 +304,9 @@ enqueue:
 		return nil, err
 	}
 	if firstErr != nil {
+		if errors.Is(firstErr, engine.ErrGPUUnavailable) {
+			m.gpuFailed.Store(true)
+		}
 		return nil, firstErr
 	}
 	return out, nil
@@ -261,6 +323,9 @@ func (m *Session) Text(ctx context.Context, text string) ([]float32, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case result := <-done:
+		if errors.Is(result.err, engine.ErrGPUUnavailable) {
+			m.gpuFailed.Store(true)
+		}
 		return result.value.Vector, result.err
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"prism/internal/events"
 	"prism/internal/exporting"
 	"prism/internal/gallery"
+	"prism/internal/gpuinference"
 	"prism/internal/httpapi"
 	"prism/internal/indexing"
 	"prism/internal/ingest"
@@ -55,6 +56,7 @@ type application struct {
 	bus             *events.Bus
 	scheduler       *tasks.Scheduler
 	models          *models.Service
+	gpuInference    *gpuinference.Service
 
 	mu       sync.RWMutex
 	state    tui.Snapshot

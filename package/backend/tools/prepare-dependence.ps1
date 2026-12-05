@@ -1,6 +1,5 @@
 param(
     [Parameter(Mandatory)][string]$Destination,
-    [switch]$CUDA,
     [string]$Cache = (Join-Path $PSScriptRoot '../bin/release-downloads')
 )
 $ErrorActionPreference = 'Stop'
@@ -34,14 +33,7 @@ function Copy-Entry($Archive, $Entry, $Target) {
 }
 
 $onnxLibraries = @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')
-if ($CUDA) {
-    $onnx = Get-VerifiedFile 'onnx-gpu.nupkg' 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.gpu.windows/1.26.0/microsoft.ml.onnxruntime.gpu.windows.1.26.0.nupkg' '2820b8cca24b7c2817f28aa6ea8774a5c519295caa7447b86d190c7079aabf0f'
-    $onnxLibraries += 'onnxruntime_providers_cuda.dll'
-} else {
-    $onnx = Get-VerifiedFile 'onnx.zip' 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.26.0/microsoft.ml.onnxruntime.1.26.0.nupkg' '50cc3772668f04b8373ad65a36793f94699bc4e818f6e691fc68f1578c38ce42'
-    # Keep a reused preparation directory consistent when switching to CPU.
-    [IO.File]::Delete((Join-Path $Destination 'onnxruntime_providers_cuda.dll'))
-}
+$onnx = Get-VerifiedFile 'onnx.zip' 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.26.0/microsoft.ml.onnxruntime.1.26.0.nupkg' '50cc3772668f04b8373ad65a36793f94699bc4e818f6e691fc68f1578c38ce42'
 $archive = [IO.Compression.ZipFile]::OpenRead($onnx)
 try {
     foreach ($name in $onnxLibraries) {

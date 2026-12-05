@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
 	"prism/internal/events"
 	"prism/internal/platform"
 	"prism/internal/tasks"
@@ -65,13 +66,14 @@ type downloading struct {
 }
 
 type Service struct {
-	opts    Options
-	catalog []Spec
-	byID    map[string]Spec
-	slots   map[string]*modelSlot
-	client  *http.Client
-	idle    time.Duration
-	open    func(Spec, string, string, bool, int) (inferenceDriver, error)
+	gpuAccess *semaphore.Weighted
+	opts      Options
+	catalog   []Spec
+	byID      map[string]Spec
+	slots     map[string]*modelSlot
+	client    *http.Client
+	idle      time.Duration
+	open      func(Spec, string, string, bool, int) (inferenceDriver, error)
 
 	mu           sync.Mutex
 	installed    map[string]bool
@@ -93,7 +95,8 @@ func newService(opts Options, catalog []Spec) *Service {
 	}
 	opts.Logger = opts.Logger.With("module", "models")
 	s := &Service{
-		opts: opts, catalog: catalog, byID: map[string]Spec{}, installed: map[string]bool{},
+		gpuAccess: semaphore.NewWeighted(allGPUAccess),
+		opts:      opts, catalog: catalog, byID: map[string]Spec{}, installed: map[string]bool{},
 		jobs: map[string]*downloading{}, deleting: map[string]bool{}, selection: map[string]string{}, slots: map[string]*modelSlot{},
 		gpuFailures: map[string]bool{}, client: http.DefaultClient, idle: 5 * time.Minute,
 		open: func(spec Spec, dir, dep string, gpu bool, p int) (inferenceDriver, error) {

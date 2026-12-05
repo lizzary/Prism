@@ -1,5 +1,4 @@
-// What the page links to. The download links point at the release ZIPs (their names come from the backend's
-// release script): put the files in public/downloads/, or change these to wherever the releases are hosted.
+// Copy the ZIPs from the GitHub Release to public/downloads/ or set the download URLs to the hosted assets.
 export const SITE = {
   version: '0.7.0',
   repo: 'https://github.com/lizzary/Prism',

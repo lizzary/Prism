@@ -1,0 +1,116 @@
+name: Release Windows x64
+
+on:
+  push:
+    tags: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.created
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package/frontend/package-lock.json
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: package/backend/go.mod
+          cache-dependency-path: package/backend/go.sum
+
+      - name: Build frontend
+        working-directory: package/frontend
+        run: |
+          npm.cmd ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run build
+
+      - name: Build prism.exe
+        run: |
+          if ((gcc -dumpmachine) -ne 'x86_64-w64-mingw32') { throw 'Expected MinGW-w64 x64 GCC' }
+          $version = (Get-Content -Raw package/backend/VERSION).Trim()
+          if ($env:GITHUB_REF_NAME -cmatch '^v?([0-9][0-9A-Za-z._+-]*)$') {
+            $version = $Matches[1]
+          }
+          $common = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/prism-common"
+          ./package/backend/tools/build.ps1 -Version $version -Output "$common/prism.exe"
+          "PRISM_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Include web assets and Visual C++ x64 runtime
+        run: |
+          $common = "$env:RUNNER_TEMP/prism-common"
+          Copy-Item -Recurse -LiteralPath package/frontend/dist -Destination "$common/frontend"
+          Copy-Item -LiteralPath package/backend/tools/RELEASE.txt -Destination $common
+
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+          if (!$vs) { throw 'Visual C++ redistributable not found' }
+          $redist = (Get-Content -Raw "$vs/VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").Trim()
+          $crt = Get-Item "$vs/VC/Redist/MSVC/$redist/x64/Microsoft.VC*.CRT"
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Get-Item -LiteralPath (Join-Path $crt.FullName $name) | Out-Null
+          }
+          Copy-Item "$($crt.FullName)/*.dll" -Destination $common
+
+      - name: Package CPU and CUDA distributions
+        run: |
+          $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/prism-zips"
+          foreach ($variant in 'cpu', 'cuda') {
+            $stage = "$env:RUNNER_TEMP/prism-$variant"
+            Copy-Item -Recurse -LiteralPath "$env:RUNNER_TEMP/prism-common" -Destination $stage
+            $cuda = $variant -eq 'cuda'
+            ./package/backend/tools/prepare-dependence.ps1 -Destination "$stage/dependence" -CUDA:$cuda
+            $suffix = if ($cuda) { '-cuda' } else { '' }
+            $zip = "$output/Prism-$env:PRISM_VERSION-windows-x64$suffix.zip"
+            [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-packages
+          path: ${{ runner.temp }}/prism-zips/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-x64-packages
+          path: packages
+      - name: Publish both packages to the tag's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s failglob
+          archives=(packages/*-windows-x64.zip packages/*-windows-x64-cuda.zip)
+          if release=$(gh release view --json isDraft,assets -- "$GITHUB_REF_NAME"); then
+            for archive in "${archives[@]}"; do
+              # A retry can find a draft with one upload already completed.
+              if ! jq -e --arg name "${archive##*/}" '.assets | any(.name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
+                gh release upload --clobber -- "$GITHUB_REF_NAME" "$archive"
+              fi
+            done
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release edit --draft=false -- "$GITHUB_REF_NAME"
+            fi
+          else
+            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "${archives[@]}"
+          fi

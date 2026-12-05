@@ -8,8 +8,8 @@ This build includes the project frontend at its current integration stage.
 Choose the windows-x64 package for CPU inference and turn GPU off in gallery
 settings. The windows-x64-cuda package also supports NVIDIA GPU inference
 with ONNX Runtime's CUDA execution provider. Before enabling GPU, install a
-compatible NVIDIA display driver, the 64-bit CUDA 12.x runtime libraries
-(including cuBLAS and cuFFT), and cuDNN 9.x for CUDA 12. Add their DLL
+compatible NVIDIA display driver, the 64-bit CUDA 12.8 or later 12.x runtime
+(including cuBLAS, cuBLASLt and cuFFT), and cuDNN 9.x for CUDA 12. Add their DLL
 directories to PATH and restart Prism. CUDA initialization errors are reported
 as gpuUnavailable. Turn GPU off to use CPU inference. Model weights are
 installed separately.

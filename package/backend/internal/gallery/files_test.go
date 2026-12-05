@@ -52,6 +52,89 @@ func fileContent(t *testing.T, content string) (string, media.Metadata) {
 	return p, media.Metadata{Hash: hash, Kind: "image", Ext: "png", Width: 3, Height: 4, Tone: "#445566", Size: int64(len(content)), CreatedAt: time.Now(), Comfy: &media.Comfy{Positive: "Ｌong_Hair", Seed: "18446744073709551615"}}
 }
 
+func TestMoveFilesAndEditMetadata(t *testing.T) {
+	ctx := t.Context()
+	g, source := filesFixture(t)
+	dest, err := g.CreateGroup(ctx, "destination")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, meta := fileContent(t, "source bytes")
+	id, _, err := g.CommitFile(ctx, source, "a.png", input, "keep", meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, otherMeta := fileContent(t, "existing bytes")
+	if _, _, err := g.CommitFile(ctx, dest.ID, "a.png", other, "keep", otherMeta); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.MoveFiles(ctx, source, dest.ID, []string{id, "unknown"}); err == nil {
+		t.Fatal("missing file should roll back the entire move")
+	}
+	if err := g.MoveFiles(ctx, source, dest.ID, []string{id}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"a.png": "existing bytes", "a(1).png": "source bytes"} {
+		data, err := os.ReadFile(filepath.Join(g.session.Path, mediaDir(dest.ID), name))
+		if err != nil || string(data) != want {
+			t.Fatalf("%s = %q, %v", name, data, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(g.session.Path, mediaDir(source), "a.png")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old original still present: %v", err)
+	}
+	at := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	prompt := "soft light"
+	if err := g.SetFileMetadata(ctx, source, []string{id}, &at, nil); err == nil {
+		t.Fatal("accepted an edit in the wrong group")
+	}
+	if err := g.SetFileMetadata(ctx, dest.ID, []string{id}, &at, &ComfyDetail{Positive: &prompt}); err != nil {
+		t.Fatal(err)
+	}
+	file, err := g.File(ctx, id)
+	if err != nil || file.Group.ID != dest.ID || file.Name != "a(1)" || file.Comfy == nil || file.Comfy.Positive == nil || *file.Comfy.Positive != prompt || file.CreatedAt != localTime(at.Format(time.RFC3339)) {
+		t.Fatalf("file after edit: %+v, %v", file, err)
+	}
+}
+
+func TestRecoverMoveAfterCommitBeforeRename(t *testing.T) {
+	ctx := t.Context()
+	g, source := filesFixture(t)
+	dest, err := g.CreateGroup(ctx, "new owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, meta := fileContent(t, "staged original")
+	id, _, err := g.CommitFile(ctx, source, "frame.png", path, "keep", meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(g.session.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := root.MkdirAll(mediaDir(dest.ID), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (trashMove{id, source, "frame.png"}).stage(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.session.Store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE files SET group_id=?,stored_name='frame(1).png' WHERE id=?", dest.ID, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.RecoverFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := root.ReadFile(filepath.Join(mediaDir(dest.ID), "frame(1).png"))
+	if err != nil || string(got) != "staged original" {
+		t.Fatalf("recovered bytes %q, %v", got, err)
+	}
+}
+
 func TestIndexCommitFailureDoesNotPublishReplacement(t *testing.T) {
 	ctx := t.Context()
 	g, group := filesFixture(t)

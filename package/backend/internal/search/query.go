@@ -52,9 +52,17 @@ type Result struct {
 }
 
 type candidateQuery struct {
-	ctes  []string
-	parts []string
-	args  []any
+	groups []string
+	ctes   []string
+	parts  []string
+	args   []any
+}
+
+func (q *candidateQuery) authorization(column string) string {
+	if q.groups == nil {
+		return ""
+	}
+	return " AND " + column + " IN (SELECT value FROM json_each(" + q.bind(jsonArg(q.groups)) + "))"
 }
 
 func (q *candidateQuery) bind(v any) string {
@@ -210,7 +218,7 @@ func matched(flags int) []string {
 
 func (s *Service) Query(ctx context.Context, in Input) (Result, error) {
 	out := Result{Terms: split(in.Text), Groups: []GroupHit{}, ColorGroups: []ColorHit{}, Files: []FileHit{}}
-	vectors, err := s.prepareVectors(ctx, in, len(out.Terms) > 0)
+	vectors, err := s.prepareVectors(ctx, in, len(out.Terms) > 0, false)
 	if err != nil {
 		return out, err
 	}
@@ -223,9 +231,27 @@ func (s *Service) Query(ctx context.Context, in Input) (Result, error) {
 }
 
 func (s *Service) query(ctx context.Context, in Input, out Result, vectors vectorQuery) (Result, error) {
+	return s.queryPage(ctx, in, out, vectors, nil, 0, 180)
+}
+
+// QueryScoped uses the caller's shared gallery gate. The group restriction is
+// applied before ranking, counting, KNN truncation and pagination.
+func (s *Service) QueryScoped(ctx context.Context, in Input, groups []string, offset, limit int) (Result, error) {
+	out := Result{Terms: split(in.Text), Groups: []GroupHit{}, ColorGroups: []ColorHit{}, Files: []FileHit{}}
+	if len(groups) == 0 {
+		return out, nil
+	}
+	v, err := s.prepareVectors(ctx, in, len(out.Terms) > 0, true)
+	if err != nil {
+		return out, err
+	}
+	return s.queryPage(ctx, in, out, v, groups, offset, limit)
+}
+
+func (s *Service) queryPage(ctx context.Context, in Input, out Result, vectors vectorQuery, groups []string, offset, limit int) (Result, error) {
 	version := s.gallery.TagVersion()
 	err := s.session.Store.Read(ctx, func(tx *sql.Tx) error {
-		if err := places(ctx, tx, in.Text, &out); err != nil {
+		if err := places(ctx, tx, in.Text, &out, groups); err != nil {
 			return err
 		}
 		var q candidateQuery
@@ -236,6 +262,7 @@ func (s *Service) query(ctx context.Context, in Input, out Result, vectors vecto
 				return err
 			}
 		}
+		q.groups = groups
 		if err := vectors.add(ctx, tx, &q); err != nil {
 			return err
 		}
@@ -243,19 +270,19 @@ func (s *Service) query(ctx context.Context, in Input, out Result, vectors vecto
 			return nil
 		}
 		q.combine()
-		where := ""
+		where := " WHERE 1" + q.authorization("f.group_id")
 		if vectors.file != "" {
-			where = " WHERE f.id<>" + q.bind(vectors.file)
+			where += " AND f.id<>" + q.bind(vectors.file)
 		}
 		q.ctes = append(q.ctes, `scored AS (
  SELECT seq,sum(score) score,sum(field) fields,max(label) label,max(source) source,max(score/5.0) FILTER(WHERE field>=16) similarity FROM matches GROUP BY seq),
  page AS (SELECT s.*,count(*) OVER () total,rtrim(f.imported_at,'Z') imported FROM scored s JOIN files f USING(seq)`+where+`
- ORDER BY score DESC,imported DESC,f.seq DESC LIMIT 180)`)
+ ORDER BY score DESC,imported DESC,f.seq DESC LIMIT `+q.bind(limit)+" OFFSET "+q.bind(offset)+")")
 		query := "WITH " + strings.Join(q.ctes, ",") + ` SELECT ` + gallery.FileRefColumns + `,g.id,g.name,p.total,p.score,p.fields,p.label,p.source,p.similarity,
  CASE WHEN p.fields&4 THEN coalesce(c.positive,'') WHEN p.fields&8 THEN coalesce(c.negative,'') ELSE '' END
  FROM page p JOIN files f USING(seq) JOIN groups g ON g.id=f.group_id LEFT JOIN file_comfy c ON c.file_seq=f.seq
  ORDER BY p.score DESC,p.imported DESC,p.seq DESC`
-		return each(ctx, tx, query, q.args, func(rows *sql.Rows) error {
+		err := each(ctx, tx, query, q.args, func(rows *sql.Rows) error {
 			var h FileHit
 			var flags int
 			var label, source *string
@@ -277,6 +304,13 @@ func (s *Service) query(ctx context.Context, in Input, out Result, vectors vecto
 			out.Files = append(out.Files, h)
 			return nil
 		})
+		// An empty page has no row to carry the window count. Preserve the
+		// total when the caller pages beyond the last match.
+		if err == nil && offset > 0 && len(out.Files) == 0 {
+			countQuery := "WITH " + strings.Join(q.ctes, ",") + " SELECT count(*) FROM scored JOIN files f USING(seq)" + where
+			err = tx.QueryRowContext(ctx, countQuery, q.args...).Scan(&out.Total)
+		}
+		return err
 	})
 	return out, err
 }

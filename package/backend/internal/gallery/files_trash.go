@@ -379,12 +379,15 @@ func (g *Service) RecoverFiles(ctx context.Context) error {
 						continue
 					}
 				case errors.Is(err, os.ErrNotExist):
-					if stored == name {
-						if err := platform.RenameWithin(root, staged, source); err != nil {
-							return err
-						}
-						continue
+					// A cross-group move may have numbered the destination.
+					// SQLite records which pathname owns these staged bytes.
+					if !validPathPart(stored) || !validPathPart(group) || len(names) != 1 {
+						return fmt.Errorf("ambiguous staged original for %s", entry.Name())
 					}
+					if err := platform.RenameWithin(root, staged, source); err != nil {
+						return err
+					}
+					continue
 				default:
 					return err
 				}
@@ -626,6 +629,9 @@ func (g *Service) DeleteGroup(ctx context.Context, id string) (int, error) {
 	_ = root.Remove(filepath.Dir(mediaDir(id)))
 	g.tagVersion.Add(1)
 	g.changed(id)
+	if g.bus != nil {
+		g.bus.Publish("mcp", nil)
+	}
 	g.fileEvent("filesDeleted", []string{id}, len(staged), bytes)
 	return len(staged), err
 }

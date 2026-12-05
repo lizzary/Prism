@@ -55,10 +55,14 @@ func firstRange(name, term string) []interval {
 	return ranges[:min(1, len(ranges))]
 }
 
-func places(ctx context.Context, tx *sql.Tx, text string, out *Result) error {
+func places(ctx context.Context, tx *sql.Tx, text string, out *Result, scope []string) error {
 	q := gallery.Normalize(text)
 	if q == "" {
 		return nil
+	}
+	allowed := make(map[string]bool, len(scope))
+	for _, id := range scope {
+		allowed[id] = true
 	}
 	var groups []place[GroupHit]
 	err := each(ctx, tx, "SELECT id,name FROM groups", nil, func(rows *sql.Rows) error {
@@ -66,13 +70,20 @@ func places(ctx context.Context, tx *sql.Tx, text string, out *Result) error {
 		if err := rows.Scan(&g.ID, &g.Name); err != nil {
 			return err
 		}
+		if scope != nil && !allowed[g.ID] {
+			return nil
+		}
 		groups = nameRank(groups, g, g.ID, g.Name, q)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for _, p := range top(groups, 6) {
+	maxGroups, maxColors := 6, 8
+	if scope != nil {
+		maxGroups, maxColors = len(groups), int(^uint(0)>>1)
+	}
+	for _, p := range top(groups, maxGroups) {
 		g := p.item
 		g.Ranges = firstRange(g.Name, q)
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM files WHERE group_id=?", g.ID).Scan(&g.FileCount); err != nil {
@@ -91,6 +102,9 @@ func places(ctx context.Context, tx *sql.Tx, text string, out *Result) error {
 		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.ConfigID, &c.Config, &c.Group.ID, &c.Group.Name); err != nil {
 			return err
 		}
+		if scope != nil && !allowed[c.Group.ID] {
+			return nil
+		}
 		colors = nameRank(colors, c, c.ID, c.Name, q)
 		return nil
 	})
@@ -98,7 +112,7 @@ func places(ctx context.Context, tx *sql.Tx, text string, out *Result) error {
 		return err
 	}
 	var ids []string
-	for _, p := range top(colors, 8) {
+	for _, p := range top(colors, maxColors) {
 		c := p.item
 		c.Ranges = firstRange(c.Name, q)
 		out.ColorGroups = append(out.ColorGroups, c)

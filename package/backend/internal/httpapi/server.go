@@ -23,6 +23,8 @@ import (
 
 // Application provides the process state and manages gallery lifetime during updates.
 type Application interface {
+	MCPEnabled() bool
+	browserAccess
 	DismissReminder(context.Context, string, bool) (indexing.ReminderOptions, error)
 	ModelList() models.List
 	DownloadModel(context.Context, string, bool) (string, error)
@@ -96,6 +98,8 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 	mux.HandleFunc("GET /api/fs/list", s.list)
 	mux.HandleFunc("POST /api/fs/folders", s.createFolder)
 	business := http.NewServeMux()
+	s.accessRoutes(mux, business)
+	mcp := s.mcpHandler()
 	s.galleryRoutes(business)
 	s.fileRoutes(business)
 	s.uploadRoutes(business)
@@ -131,13 +135,17 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 			writeError(w, 403, "forbidden", "Request origin does not match the host.", "")
 			return
 		}
-		if app.Switching() {
-			writeError(w, 503, "switching", "The gallery is switching.", "")
+		if r.URL.Path == "/mcp" {
+			mcp.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/media/") {
-			if app.PasswordEnabled() {
+			if !s.sessionAllowed(r) {
 				writeError(w, 401, "unauthorized", "A valid session is required.", "")
+				return
+			}
+			if app.Switching() {
+				writeError(w, 503, "switching", "The gallery is switching.", "")
 				return
 			}
 			if _, pattern := business.Handler(r); pattern != "" {

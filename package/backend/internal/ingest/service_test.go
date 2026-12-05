@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -23,8 +24,12 @@ import (
 )
 
 func fixture(t *testing.T) (*Service, string) {
+	return fixtureWithSlots(t, 1)
+}
+
+func fixtureWithSlots(t *testing.T, slots int) (*Service, string) {
 	t.Helper()
-	session, err := library.Open(t.Context(), t.TempDir(), 1)
+	session, err := library.Open(t.Context(), t.TempDir(), slots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,14 +38,14 @@ func fixture(t *testing.T) (*Service, string) {
 	}
 	bus := events.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	sched := tasks.New(1, bus, log)
+	sched := tasks.New(slots, bus, log)
 	g := gallery.New(session, bus)
 	c, err := g.CreateGroup(t.Context(), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := media.New(t.Context(), session.Path, "")
-	index, err := indexing.New(t.Context(), session, g, m, nil, sched, bus, 1, func() bool { return false })
+	index, err := indexing.New(t.Context(), session, g, m, nil, sched, bus, slots, func() bool { return false })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +61,40 @@ func fixture(t *testing.T) (*Service, string) {
 		}
 	})
 	return svc, c.ID
+}
+
+func TestParallelUploadCommitsOverwritesInReceiveOrder(t *testing.T) {
+	s, group := fixtureWithSlots(t, 4)
+	if _, err := settings.Patch(t.Context(), s.session, []byte(`{"conflict":"overwrite"}`)); err != nil {
+		t.Fatal(err)
+	}
+	var files [][]byte
+	var entries []Entry
+	for _, width := range []int{1800, 8, 16} {
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, width, width))); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, encoded.Bytes())
+		entries = append(entries, Entry{Name: "same.png", Size: int64(encoded.Len())})
+	}
+	upload, err := s.Upload(t.Context(), group, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, slot := range []int{0, 2, 1} {
+		if err := s.Receive(t.Context(), upload.TaskID, slot, bytes.NewReader(files[slot]), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := awaitJob(t, s, upload.TaskID)
+	if job.State != "done" || job.Result.(Result).Overwritten != 2 {
+		t.Fatalf("job: %+v", job)
+	}
+	card, err := s.gallery.Card(t.Context(), group)
+	if err != nil || card.FileCount != 1 || card.Cover == nil || card.Cover.Width != 8 {
+		t.Fatalf("final file: %+v, %v", card, err)
+	}
 }
 func awaitJob(t *testing.T, s *Service, id string) tasks.Task {
 	t.Helper()

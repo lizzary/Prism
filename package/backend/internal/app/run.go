@@ -115,6 +115,9 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 					if event.Topic == "library" || event.Topic == "reset" {
 						a.refreshCounts()
 					}
+					if event.Topic == "mcp" || event.Topic == "reset" {
+						a.refreshAccess()
+					}
 				}
 				a.notify()
 			}
@@ -144,17 +147,16 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	access := tui.Access{Port: port, URL: fmt.Sprintf("http://127.0.0.1:%d", port), LAN: c.Server.LAN, LANSaved: c.Server.LAN, Password: c.Security.Password != ""}
+	access.MCP, access.MCPURL = c.MCP.Enabled, access.URL+"/mcp"
 	if port != c.Server.Port {
 		access.Wanted = c.Server.Port
 	}
-	if c.Server.LAN {
-		addrs, err := platform.LANAddresses(port)
-		if err != nil {
-			a.logger.Warn("Reading network interfaces", "module", "platform", "error", err)
-		}
-		for _, address := range addrs {
-			access.Addresses = append(access.Addresses, tui.Address{Name: address.Name, URL: address.URL, Wireless: address.Wireless})
-		}
+	addrs, err := platform.LANAddresses(port)
+	if err != nil {
+		a.logger.Warn("Reading network interfaces", "module", "platform", "error", err)
+	}
+	for _, address := range addrs {
+		access.Addresses = append(access.Addresses, tui.Address{Name: address.Name, URL: address.URL, Wireless: address.Wireless})
 	}
 	deps := dependencies(a.ctx, filepath.Join(a.home, "dependence"))
 	requests, cancelRequests := context.WithCancel(a.ctx)
@@ -163,6 +165,7 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 	srv := &http.Server{Handler: httpapi.New(a, a.bus, scheduler, frontend, c.Server.LAN, a.logger, stopStreams), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 90 * time.Second, BaseContext: func(net.Listener) context.Context { return requests }}
 	serving := make(chan error, 1)
 	a.update(func(s *tui.Snapshot) { s.Phase = tui.Running; s.Since = time.Now(); s.Access = access; s.Deps = deps })
+	a.publishAccessLocked(a.ctx)
 	go func() { serving <- srv.Serve(listener) }()
 	a.op.Release(1)
 	initializing = false

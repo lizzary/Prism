@@ -62,8 +62,16 @@ func readPNGMetadata(src io.ReaderAt, size int64, workflow bool) (prompt *Comfy,
 }
 
 func pngPrompt(kind string, data []byte) *Comfy {
+	value := pngJSON(kind, data, "prompt")
+	if value == nil {
+		return nil
+	}
+	return parsePrompt(value)
+}
+
+func pngJSON(kind string, data []byte, want string) []byte {
 	key, data, ok := bytes.Cut(data, []byte{0})
-	if !ok || string(key) != "prompt" {
+	if !ok || string(key) != want {
 		return nil
 	}
 	compressed := false
@@ -98,7 +106,7 @@ func pngPrompt(kind string, data []byte) *Comfy {
 			return nil
 		}
 	}
-	return parsePrompt(data)
+	return data
 }
 
 type graphNode struct {
@@ -214,4 +222,39 @@ func parsePrompt(data []byte) *Comfy {
 		}
 	}
 	return best
+}
+
+// Workflow returns the bounded workflow and prompt JSON embedded in a PNG.
+func Workflow(src io.ReaderAt, size int64) map[string]jsontext.Value {
+	out := map[string]jsontext.Value{}
+	var header [8]byte
+	if _, err := src.ReadAt(header[:], 0); err != nil || string(header[:]) != "\x89PNG\r\n\x1a\n" {
+		return out
+	}
+	for off := int64(8); off+12 <= size; {
+		if _, err := src.ReadAt(header[:], off); err != nil {
+			break
+		}
+		n := int64(binary.BigEndian.Uint32(header[:4]))
+		if n > size-off-12 {
+			break
+		}
+		kind := string(header[4:])
+		if kind == "IEND" {
+			break
+		}
+		if n <= maxMetadata && (kind == "zTXt" || kind == "iTXt" || kind == "tEXt") {
+			data := make([]byte, n)
+			if _, err := src.ReadAt(data, off+8); err != nil {
+				break
+			}
+			for _, key := range []string{"workflow", "prompt"} {
+				if val := jsontext.Value(pngJSON(kind, data, key)); val.IsValid() {
+					out[key] = val
+				}
+			}
+		}
+		off += 12 + n
+	}
+	return out
 }

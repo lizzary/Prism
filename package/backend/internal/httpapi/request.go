@@ -156,7 +156,11 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	}
 	var status int
 	switch code {
-	case "invalid":
+	case "wrongPassword", "unauthorized":
+		status = 401
+	case "forbidden":
+		status = 403
+	case "invalid", "tooShort":
 		status = 400
 	case "conflict", "busy", "nothing", "groupMissing", "modelMissing", "imageModelMissing":
 		status = 409

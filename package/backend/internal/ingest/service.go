@@ -112,10 +112,18 @@ func (s *Service) options(ctx context.Context, groupID string) (*tasks.Group, st
 	return &tasks.Group{ID: groupID, Name: name}, v.Conflict, err
 }
 
-func (s *Service) process(ctx context.Context, groupID, policy, path string, e Entry, result *Result) error {
-	var id string
-	var overwritten bool
-	err := s.scheduler.Unit(ctx, func() error {
+type preparedFile struct {
+	entry  Entry
+	path   string
+	meta   media.Metadata
+	upload settings.Upload
+	full   bool
+	err    error
+}
+
+func (s *Service) prepare(ctx context.Context, path string, e Entry) preparedFile {
+	file := preparedFile{entry: e, path: path}
+	file.err = s.scheduler.Unit(ctx, func() error {
 		release, err := s.session.Shared(ctx)
 		if err != nil {
 			return err
@@ -125,39 +133,54 @@ func (s *Service) process(ctx context.Context, groupID, policy, path string, e E
 		if err != nil {
 			return err
 		}
-		upload := opts.Indexing.Upload
-		full := upload.On && slices.Contains(upload.Kinds, "metadata")
-		meta, err := s.media.PrepareFile(ctx, path, e.ModifiedAt, full)
-		if err != nil {
-			return err
-		}
-		var write func(context.Context, *sql.Tx, int64) error
-		if upload.On {
-			if policy == "skip" {
-				release, err := s.session.Shared(ctx)
+		file.upload = opts.Indexing.Upload
+		file.full = file.upload.On && slices.Contains(file.upload.Kinds, "metadata")
+		file.meta, err = s.media.PrepareFile(ctx, path, e.ModifiedAt, file.full)
+		return err
+	})
+	return file
+}
+
+func (s *Service) process(ctx context.Context, groupID, policy, path string, e Entry, result *Result) error {
+	return s.commit(ctx, groupID, policy, s.prepare(ctx, path, e), result)
+}
+
+func (s *Service) commit(ctx context.Context, groupID, policy string, file preparedFile, result *Result) error {
+	var id string
+	var overwritten bool
+	upload, meta, path, e := file.upload, file.meta, file.path, file.entry
+	err := file.err
+	if err == nil {
+		err = s.scheduler.Unit(ctx, func() error {
+			var write func(context.Context, *sql.Tx, int64) error
+			var err error
+			if upload.On {
+				if policy == "skip" {
+					release, err := s.session.Shared(ctx)
+					if err != nil {
+						return err
+					}
+					skip, err := s.gallery.ShouldSkip(ctx, groupID, e.Name, meta.Ext)
+					release()
+					if err != nil || skip {
+						return err
+					}
+				}
+				write, err = s.index.PrepareUpload(ctx, path, meta, upload.Kinds)
 				if err != nil {
 					return err
 				}
-				skip, err := s.gallery.ShouldSkip(ctx, groupID, e.Name, meta.Ext)
-				release()
-				if err != nil || skip {
-					return err
-				}
 			}
-			write, err = s.index.PrepareUpload(ctx, path, meta, upload.Kinds)
+			release, err := s.session.Shared(ctx)
 			if err != nil {
 				return err
 			}
-		}
-		release, err = s.session.Shared(ctx)
-		if err != nil {
+			defer release()
+			// Once placement starts, finish this file at a consistent boundary.
+			id, overwritten, err = s.gallery.CommitIndexedFile(context.WithoutCancel(ctx), groupID, e.Name, path, policy, meta, file.full, write)
 			return err
-		}
-		defer release()
-		// Once placement starts, finish this file at a consistent boundary.
-		id, overwritten, err = s.gallery.CommitIndexedFile(context.WithoutCancel(ctx), groupID, e.Name, path, policy, meta, full, write)
-		return err
-	})
+		})
+	}
 	var coded interface{ Code() string }
 	switch {
 	case err == nil:
@@ -221,36 +244,58 @@ func (s *Service) reserve(size int64) (func(), error) {
 
 // Import accepts one local file or the regular files directly in a directory.
 func (s *Service) Import(ctx context.Context, groupID, source string) (string, error) {
-	if !filepath.IsAbs(source) {
-		return "", inputError{"invalid", "source", "Expected an absolute source path."}
-	}
-	g, policy, err := s.options(ctx, groupID)
+	release, err := s.session.Shared(ctx)
 	if err != nil {
 		return "", err
 	}
-	st, err := os.Stat(source)
-	if err != nil {
-		return "", err
+	defer release()
+	return s.ImportPaths(ctx, groupID, []string{source}, "")
+}
+
+// ImportPaths submits one batch under the caller's shared library gate.
+func (s *Service) ImportPaths(ctx context.Context, groupID string, sources []string, initiator string) (string, error) {
+	if len(sources) == 0 {
+		return "", inputError{"invalid", "paths", "Expected file or directory paths."}
 	}
-	if !st.Mode().IsRegular() && !st.IsDir() {
-		return "", inputError{"invalid", "source", "Expected a file or directory."}
-	}
-	return s.scheduler.Submit(tasks.Spec{Type: "import", Session: s.session.Path, Group: g, Label: filepath.Base(source)}, func(ctx context.Context, p *tasks.Progress) (any, error) {
-		result := Result{Failed: []Rejected{}}
-		defer s.batchEnded(groupID, &result)
-		paths := []string{source}
-		if st.IsDir() {
+	var paths []string
+	for _, source := range sources {
+		if !filepath.IsAbs(source) {
+			return "", inputError{"invalid", "paths", "Expected absolute paths."}
+		}
+		st, err := os.Stat(source)
+		if err != nil {
+			return "", inputError{"invalid", "paths", "Cannot read import source."}
+		}
+		switch {
+		case st.Mode().IsRegular():
+			paths = append(paths, source)
+		case st.IsDir():
 			entries, err := os.ReadDir(source)
 			if err != nil {
-				return result, err
+				return "", inputError{"invalid", "paths", "Cannot read source directory."}
 			}
-			paths = nil
 			for _, e := range entries {
 				if e.Type().IsRegular() && candidate(e.Name(), "") {
 					paths = append(paths, filepath.Join(source, e.Name()))
 				}
 			}
+		default:
+			return "", inputError{"invalid", "paths", "Expected a regular file or directory."}
 		}
+	}
+	name, err := s.gallery.GroupName(ctx, groupID)
+	if err != nil {
+		return "", err
+	}
+	val, err := settings.Get(ctx, s.session)
+	if err != nil {
+		return "", err
+	}
+	policy := val.Conflict
+	spec := tasks.Spec{Type: "import", Session: s.session.Path, Initiator: initiator, Group: &tasks.Group{ID: groupID, Name: name}, Label: filepath.Base(sources[0])}
+	return s.scheduler.Submit(spec, func(ctx context.Context, p *tasks.Progress) (any, error) {
+		result := Result{Failed: []Rejected{}}
+		defer s.batchEnded(groupID, &result)
 		total := int64(len(paths))
 		p.Report("importing", 0, total)
 		for i, path := range paths {

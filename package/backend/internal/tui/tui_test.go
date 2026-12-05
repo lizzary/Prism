@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
 	"log/slog"
@@ -370,6 +371,52 @@ func TestSuggestions(t *testing.T) {
 	m.prompt.set("/zzz")
 	if s := m.suggestions(); len(s) != 0 {
 		t.Errorf("/zzz suggestions: %+v", s)
+	}
+}
+
+func TestPlainAccessAndConfirmations(t *testing.T) {
+	s := baseSnapshot()
+	s.Access.LANSaved = true
+	s.Access.Addresses = []Address{{URL: "http://192.168.1.2:6170"}}
+	app := &fakeApp{snap: s}
+	var output bytes.Buffer
+	pl := plain{app: app, out: &output}
+	pl.command("/access")
+	got := output.String()
+	if strings.Contains(got, s.Access.Addresses[0].URL) || !strings.Contains(got, english.onAfterRestart) || !strings.Contains(got, s.Access.MCPURL) {
+		t.Fatalf("access before restart: %s", got)
+	}
+	app.snap.Access.LAN = true
+	app.snap.Access.Password = false
+	output.Reset()
+	pl.command("/access")
+	if got := output.String(); !strings.Contains(got, s.Access.Addresses[0].URL) || !strings.Contains(got, english.suggestPassword) {
+		t.Fatalf("active LAN: %s", got)
+	}
+	app.snap.Access.Password = true
+	pl.command("/reset_pwd")
+	pl.command("/reset_pwd")
+	if !app.snap.Access.Password {
+		t.Fatal("repeated command bypassed yes confirmation")
+	}
+	pl.command("/reset_pwd")
+	pl.command("yes")
+	if app.snap.Access.Password {
+		t.Fatal("password still enabled")
+	}
+	app.snap.Tasks = []Task{{State: "queued"}}
+	pl.command("/quit")
+	if pl.confirm != "/quit" || app.quit != 0 {
+		t.Fatal("quit ignored a newly queued task")
+	}
+	pl.command("no")
+	if app.quit != 0 {
+		t.Fatal("declined quit stopped the app")
+	}
+	pl.command("/quit")
+	pl.command("yes")
+	if app.quit != 1 {
+		t.Fatal("confirmed quit did not stop the app")
 	}
 }
 

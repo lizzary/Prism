@@ -338,6 +338,7 @@ func (m *model) answer(s string) tea.Cmd {
 // quit asks the app to stop: at once when nothing is running, after a question when tasks are; a second request
 // while stopping stops without waiting.
 func (m *model) quit() tea.Cmd {
+	m.refresh()
 	if m.snap.Phase == Stopping || m.quitAsked {
 		m.app.Quit()
 		return nil
@@ -389,7 +390,7 @@ func (m *model) act(f func() (string, error)) tea.Cmd {
 
 func (m *model) copyAddress() tea.Cmd {
 	url := m.snap.Access.URL
-	if m.page == pageAccess && m.address > 0 && m.address <= len(m.snap.Access.Addresses) {
+	if m.page == pageAccess && m.snap.Access.LAN && m.address > 0 && m.address <= len(m.snap.Access.Addresses) {
 		url = m.snap.Access.Addresses[m.address-1].URL
 	}
 	if url == "" {

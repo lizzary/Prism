@@ -159,6 +159,13 @@ func Open(ctx context.Context, path string, parallelism int) (_ *Store, created 
 			return nil, false, err
 		}
 	}
+	// These secondary indexes also apply to libraries created by earlier builds.
+	// Both queries serve ordinary UI reads and must stay cheap in 50k-file groups.
+	if _, err = w.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS files_cover_order
+		ON files(group_id,kind,rtrim(imported_at,'Z') DESC,id DESC);
+		CREATE INDEX IF NOT EXISTS file_colors_members ON file_colors(color_group_id);`); err != nil {
+		return nil, false, err
+	}
 	s.reader, err = connect(path, false, max(4, parallelism))
 	if err != nil {
 		return nil, false, err

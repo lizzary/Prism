@@ -520,3 +520,18 @@ func (s *Service) Files(group, show, kind, status, q string) (gallery.Table, err
 	}
 	return out, nil
 }
+
+func (s *Service) FileStates(id string) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.files[id]
+	if f == nil {
+		return nil
+	}
+	states := s.states(f)
+	result := map[string]string{}
+	for i, k := range kinds {
+		result[k] = labels[states[i]]
+	}
+	return result
+}

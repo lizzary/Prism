@@ -49,11 +49,11 @@ func LANAddresses(port int) ([]Address, error) {
 		}
 		addrs, err := nic.Addrs()
 		if err != nil {
-			return nil, err
+			continue
 		}
 		for _, addr := range addrs {
 			ip, _, err := net.ParseCIDR(addr.String())
-			if err != nil || !ip.IsGlobalUnicast() {
+			if err != nil || ip.To4() == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
 				continue
 			}
 			name := strings.ToLower(nic.Name)

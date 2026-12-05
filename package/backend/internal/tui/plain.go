@@ -184,6 +184,8 @@ func (pl *plain) banner() {
 			}
 			b.WriteString("     " + pl.paint(pad(l, label), plainFaint) + pl.paint(ad.URL, plainLink) + "   " + pl.paint(netName(t, ad), plainFaint) + "\n")
 		}
+	case a.LAN:
+		b.WriteString("     " + pl.paint(pad(t.network, label), plainFaint) + pl.paint(t.noAddresses, plainFaint) + "\n")
 	default:
 		b.WriteString("     " + pl.paint(pad(t.network, label), plainFaint) + pl.paint(t.lanIsOff, plainFaint) + "\n")
 	}
@@ -200,17 +202,15 @@ func netName(t *copy, a Address) string {
 
 // command carries out a line typed on standard input.
 func (pl *plain) command(line string) {
+	pl.snap = pl.app.Snapshot()
 	t := pl.t()
 	if pl.confirm != "" {
 		c := pl.confirm
 		pl.confirm = ""
-		if l := strings.ToLower(line); l == "yes" || l == "y" || l == c {
+		if strings.EqualFold(line, "yes") {
 			pl.confirmed(c)
-			return
 		}
-		if line == "" {
-			return
-		}
+		return
 	}
 	if line == "" {
 		return
@@ -282,12 +282,31 @@ func (pl *plain) command(line string) {
 	case "access":
 		a := s.Access
 		pl.printf("  %s%s\n", pad(t.thisComputer, 16), a.URL)
-		for _, ad := range a.Addresses {
-			pl.printf("  %s%s   %s\n", pad(t.network, 16), ad.URL, netName(t, ad))
+		if a.LAN {
+			for _, ad := range a.Addresses {
+				pl.printf("  %s%s   %s\n", pad(t.network, 16), ad.URL, netName(t, ad))
+			}
+			if len(a.Addresses) == 0 {
+				pl.printf("  %s%s\n", pad(t.network, 16), t.noAddresses)
+			}
 		}
-		pl.printf("  %s%s\n  %s%s\n  %s%s\n", pad(t.serverMode, 16), onOff(a.LANSaved, t.on, t.off),
-			pad(t.password, 16), onOff(a.Password, t.on, t.off), pad(t.mcp, 16), onOff(a.MCP, t.on, t.off))
+		lan := onOff(a.LAN, t.on, t.off)
+		if a.LAN != a.LANSaved {
+			lan += " · " + onOff(a.LANSaved, t.onAfterRestart, t.offAfterRestart)
+		}
+		mcp := onOff(a.MCP, t.on, t.off)
+		if a.MCP {
+			mcp += " · " + t.keys(a.MCPKeys) + " · " + a.MCPURL
+		}
+		pl.printf("  %s%s\n  %s%s\n  %s%s\n", pad(t.serverMode, 16), lan, pad(t.password, 16), onOff(a.Password, t.on, t.off), pad(t.mcp, 16), mcp)
+		if a.LAN && !a.Password {
+			pl.printf("  %s\n", t.suggestPassword)
+		}
 	case "open":
+		if s.Phase != Running || s.Access.URL == "" {
+			pl.printf("%s\n", t.notYet)
+			return
+		}
 		report(t.opened(s.Access.URL), pl.app.OpenBrowser())
 	case "lan":
 		on := arg == "on"

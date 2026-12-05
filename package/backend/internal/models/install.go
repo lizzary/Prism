@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"prism/internal/platform"
 	"prism/internal/tasks"
 )
 
@@ -183,7 +184,7 @@ func (s *Service) install(ctx context.Context, spec Spec, source string, redownl
 			return fmt.Errorf("%s: %w", file.Path, tasks.Failure{Code: "checksum"})
 		}
 		path := filepath.Join(stage, filepath.FromSlash(file.Path))
-		if err := root.Rename(path+".partial", path); err != nil {
+		if err := platform.RenameWithin(root, path+".partial", path); err != nil {
 			return err
 		}
 		rec.Hashes[file.Path] = entry.sha256
@@ -208,7 +209,7 @@ func (s *Service) install(ctx context.Context, spec Spec, source string, redownl
 			return err
 		}
 	}
-	return root.Rename(stage, spec.ID)
+	return platform.RenameWithin(root, stage, spec.ID)
 }
 
 func (s *Service) fetch(ctx context.Context, root *os.Root, stage string, file File, address string, advance func(int)) (downloadedFile, error) {

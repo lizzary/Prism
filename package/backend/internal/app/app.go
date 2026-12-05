@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/semaphore"
 
+	"prism/internal/access"
 	"prism/internal/config"
 	"prism/internal/events"
 	"prism/internal/exporting"
@@ -32,6 +34,7 @@ import (
 )
 
 type application struct {
+	auth   *access.Sessions
 	home   string
 	logger *slog.Logger
 	ctx    context.Context
@@ -63,7 +66,7 @@ type application struct {
 }
 
 func newApp(ctx context.Context, home, version string, force context.CancelFunc) *application {
-	return &application{home: home, ctx: ctx, op: semaphore.NewWeighted(1), changed: make(chan struct{}, 1), quit: make(chan struct{}), force: force, bus: events.New(), state: tui.Snapshot{Version: version, Phase: tui.Starting}}
+	return &application{home: home, ctx: ctx, auth: access.NewSessions(), op: semaphore.NewWeighted(1), changed: make(chan struct{}, 1), quit: make(chan struct{}), force: force, bus: events.New(), state: tui.Snapshot{Version: version, Phase: tui.Starting}}
 }
 func (a *application) notify() {
 	select {
@@ -147,35 +150,6 @@ func (a *application) Quit() {
 	} else {
 		a.force()
 	}
-}
-func (a *application) SetLAN(on bool) error {
-	return a.changeMachine(func(c *config.Config) { c.Server.LAN = on })
-}
-func (a *application) SetMCP(on bool) error {
-	if on {
-		return errors.New("MCP service is scheduled for backend stage 7")
-	}
-	return a.changeMachine(func(c *config.Config) { c.MCP.Enabled = false })
-}
-func (a *application) ResetPassword() error {
-	return a.changeMachine(func(c *config.Config) { c.Security.Password = ""; c.Security.PasswordChangedAt = "" })
-}
-func (a *application) changeMachine(edit func(*config.Config)) error {
-	if !a.op.TryAcquire(1) {
-		return errors.New("server is busy")
-	}
-	defer a.op.Release(1)
-	if a.cfg.Library.Path == "" || a.stopping.Load() {
-		return errors.New("server is not ready")
-	}
-	c := a.cfg
-	edit(&c)
-	if err := config.Save(a.home, c); err != nil {
-		return err
-	}
-	a.cfg = c
-	a.update(func(s *tui.Snapshot) { s.Access.LANSaved = c.Server.LAN; s.Access.Password = c.Security.Password != "" })
-	return nil
 }
 
 type dependencyInfo struct {
@@ -356,7 +330,8 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 }
 
 func (a *application) describe(ctx context.Context) {
-	// Snapshot counts once on open. Stage 2 gallery writes will refresh them.
+	// File and group counts refresh on library events. Measure disk usage off
+	// the serving path, coalescing writes during uploads or snapshot creation.
 	session := a.session
 	var files, groups int
 	if err := counts(ctx, session, &files, &groups); err != nil {
@@ -366,19 +341,40 @@ func (a *application) describe(ctx context.Context) {
 	ctx, a.stopCount = context.WithCancel(ctx)
 	finished := make(chan struct{})
 	a.countDone = finished
+	changes := a.bus.Subscribe()
 	go func() {
 		defer close(finished)
-		size, err := directorySize(ctx, session.Path)
-		if err != nil {
-			if ctx.Err() == nil {
-				a.logger.Warn("Counting gallery bytes", "module", "library", "error", err)
+		defer changes.Close()
+		refresh := func() {
+			size, err := directorySize(ctx, session.Path)
+			if err != nil {
+				if ctx.Err() == nil {
+					a.logger.Warn("Counting gallery bytes", "module", "library", "error", err)
+				}
+				return
 			}
-			return
+			a.update(func(s *tui.Snapshot) {
+				if s.Library.Path == session.Path {
+					s.Library.Size = size
+				}
+			})
 		}
-		a.update(func(s *tui.Snapshot) {
-			if s.Library.Path == session.Path {
-				s.Library.Size = size
+		refresh()
+		var next <-chan time.Time
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changes.Ready():
+				for _, e := range changes.Drain() {
+					if next == nil && (e.Topic == "library" || e.Topic == "snapshots" || e.Topic == "reset") {
+						next = time.After(10 * time.Second)
+					}
+				}
+			case <-next:
+				refresh()
+				next = nil
 			}
-		})
+		}
 	}()
 }

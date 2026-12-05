@@ -157,15 +157,10 @@ func configs(ctx context.Context, tx *sql.Tx, group string) ([]ColorConfig, *str
 		return nil, nil, dbError(err)
 	}
 	list := []ColorConfig{}
-	err = eachRow(ctx, tx, `WITH counts AS (
-     SELECT fc.color_group_id,count(*) AS n FROM files f
-     JOIN file_colors fc ON f.seq=fc.file_seq WHERE f.group_id=?
-     GROUP BY fc.color_group_id
- )
- SELECT c.id,c.name,g.id,g.name,g.color,coalesce(counts.n,0)
+	err = eachRow(ctx, tx, `SELECT c.id,c.name,g.id,g.name,g.color,
+ (SELECT count(*) FROM file_colors fc WHERE fc.color_group_id=g.id)
  FROM color_configs c LEFT JOIN color_groups g ON c.id=g.config_id
- LEFT JOIN counts ON counts.color_group_id=g.id
- WHERE c.group_id=? ORDER BY c.position,c.id,g.position,g.id`, []any{group, group}, func(r *sql.Rows) error {
+ WHERE c.group_id=? ORDER BY c.position,c.id,g.position,g.id`, []any{group}, func(r *sql.Rows) error {
 		var id, name string
 		var gid, gn, color *string
 		var count int
@@ -202,30 +197,25 @@ func coverOffsets(total int) []int {
 
 func autoCovers(ctx context.Context, tx *sql.Tx, id string) ([]FileRef, error) {
 	refs := []FileRef{}
-	var images, total int
-	if err := tx.QueryRowContext(ctx, "SELECT count(CASE WHEN kind='image' THEN 1 END),count(*) FROM files WHERE group_id=?", id).Scan(&images, &total); err != nil {
-		return nil, err
+	var total int
+	var kind string
+	err := tx.QueryRowContext(ctx, `SELECT kind,count(*) FROM files WHERE group_id=? GROUP BY kind ORDER BY kind LIMIT 1`, id).Scan(&kind, &total)
+	if errors.Is(err, sql.ErrNoRows) {
+		return refs, nil
 	}
-	kind := "image"
-	if images == 0 {
-		kind = "video"
-	} else {
-		total = images
-	}
-	offsets, err := json.Marshal(coverOffsets(total))
 	if err != nil {
 		return nil, err
 	}
-	err = eachRow(ctx, tx, `WITH candidates AS (SELECT seq,row_number() OVER (ORDER BY rtrim(imported_at,'Z') DESC,id DESC)-1 AS idx FROM files WHERE group_id=? AND kind=?)
- SELECT `+refCols+` FROM candidates JOIN files f ON f.seq=candidates.seq WHERE idx IN (SELECT value FROM json_each(?)) ORDER BY idx`, []any{id, kind, string(offsets)}, func(r *sql.Rows) error {
+	for _, offset := range coverOffsets(total) {
 		var f FileRef
-		if err := r.Scan(f.scanArgs()...); err != nil {
-			return err
+		err := tx.QueryRowContext(ctx, "SELECT "+refCols+` FROM files f WHERE f.seq=(
+			SELECT seq FROM files WHERE group_id=? AND kind=? ORDER BY rtrim(imported_at,'Z') DESC,id DESC LIMIT 1 OFFSET ?)`, id, kind, offset).Scan(f.scanArgs()...)
+		if err != nil {
+			return nil, err
 		}
 		refs = append(refs, f)
-		return nil
-	})
-	return refs, err
+	}
+	return refs, nil
 }
 
 func (g *Service) groupCovers(ctx context.Context, tx *sql.Tx, id string, v int64) (coverCache, error) {
@@ -313,12 +303,18 @@ func (g *Service) CreateGroup(ctx context.Context, name string) (Card, error) {
 	id := newID("g_")
 	err := g.session.Store.Write(ctx, func(tx *sql.Tx) error {
 		_, e := tx.ExecContext(ctx, "INSERT INTO groups(id,name,created_at,position) SELECT ?,?,?,coalesce(min(position),1)-1 FROM groups", id, name, time.Now().UTC().Format(time.RFC3339Nano))
+		if e == nil {
+			_, e = tx.ExecContext(ctx, "INSERT INTO mcp_key_groups(key_id,group_id) SELECT id,? FROM mcp_keys WHERE future=1", id)
+		}
 		return e
 	})
 	if err != nil {
 		return Card{}, err
 	}
 	g.changed(id)
+	if g.bus != nil {
+		g.bus.Publish("mcp", nil)
+	}
 	return g.Card(ctx, id)
 }
 

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,11 +50,17 @@ func probeFFmpeg(ctx context.Context, dir string) (string, error) {
 		}
 		line, _, _ := strings.Cut(string(output), "\n")
 		fields := strings.Fields(line)
-		if len(fields) < 3 || fields[1] != "version" {
+		if len(fields) < 3 || fields[0] != name || fields[1] != "version" {
 			return version, errors.New("missing version banner")
 		}
 		if name == "ffmpeg" {
 			version = fields[2]
+			release, _, _ := strings.Cut(version, "-")
+			if release != "9.1" {
+				return version, fmt.Errorf("release requires FFmpeg 9.1, found %s", version)
+			}
+		} else if fields[2] != version {
+			return version, fmt.Errorf("ffprobe %s does not match ffmpeg %s", fields[2], version)
 		}
 	}
 	return version, nil

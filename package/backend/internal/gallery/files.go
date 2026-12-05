@@ -20,6 +20,7 @@ type fileState struct {
 	trashTimer       *time.Timer
 	tagVersion       atomic.Int64
 	pendingPlacement bool
+	pendingMoves     []fileMove
 }
 
 // ResetAfterSnapshot invalidates file references retained from the previous
@@ -49,6 +50,11 @@ func (g *Service) MediaReadLock(ctx context.Context) (func(), error) {
 func (g *Service) retryPlacement(ctx context.Context) error {
 	if !g.pendingPlacement {
 		return nil
+	}
+	if len(g.pendingMoves) > 0 {
+		if err := g.finishMoves(); err != nil {
+			return err
+		}
 	}
 	if err := media.Recover(ctx, g.session.Path, g.session.Store); err != nil {
 		return err
@@ -147,13 +153,13 @@ func (g *Service) File(ctx context.Context, id string) (FileDetail, error) {
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		card, err := g.card(ctx, tx, f.Group.ID, min(base, g.session.GroupVersion(f.Group.ID)))
+		covers, err := g.groupCovers(ctx, tx, f.Group.ID, min(base, g.session.GroupVersion(f.Group.ID)))
 		if err != nil {
 			return err
 		}
-		for i, cover := range card.Covers {
+		for i, cover := range covers.refs {
 			if cover.ID == id {
-				f.Cover = &CoverPosition{Index: i, Total: len(card.Covers), Auto: card.CoverAuto}
+				f.Cover = &CoverPosition{Index: i, Total: len(covers.refs), Auto: covers.auto}
 				break
 			}
 		}

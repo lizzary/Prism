@@ -43,6 +43,9 @@ func (a *application) refreshCounts() {
 func directorySize(ctx context.Context, path string) (int64, error) {
 	var size int64
 	err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // A completed upload or snapshot may have moved a temporary file.
+		}
 		if err != nil {
 			return err
 		}
@@ -51,6 +54,9 @@ func directorySize(ctx context.Context, path string) (int64, error) {
 		}
 		if d.Type().IsRegular() {
 			info, err := d.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

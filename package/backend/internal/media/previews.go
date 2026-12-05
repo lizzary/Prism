@@ -131,7 +131,9 @@ func (s *Service) writePreviews(ctx context.Context, m Metadata, src image.Image
 		edge := max(width, height)
 		if edge > q.edge {
 			dst := image.NewRGBA(image.Rect(0, 0, max(1, (width*q.edge+edge/2)/edge), max(1, (height*q.edge+edge/2)/edge)))
-			draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+			// The full tent filter averages all contributing source pixels
+			// when shrinking, including at large scale ratios.
+			draw.BiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 			src = dst
 		}
 		if err := s.encode(m.Hash, q.name, src, alpha); err != nil {

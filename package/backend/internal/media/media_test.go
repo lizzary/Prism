@@ -347,7 +347,7 @@ func TestVideoContainersAndRotation(t *testing.T) {
 			wantW, wantH := 64, 32
 			if container.ext == "mp4" {
 				rotated := filepath.Join(dir, "rotated.tmp")
-				if out, err := s.command(t.Context(), "ffmpeg", "-v", "error", "-nostdin", "-i", source, "-c", "copy", "-metadata:s:v:0", "rotate=90", "-metadata", "creation_time=2023-02-01T04:00:00Z", "-f", "mp4", rotated).CombinedOutput(); err != nil {
+				if out, err := s.command(t.Context(), "ffmpeg", "-v", "error", "-nostdin", "-display_rotation:v:0", "90", "-i", source, "-c", "copy", "-metadata", "creation_time=2023-02-01T04:00:00Z", "-f", "mp4", rotated).CombinedOutput(); err != nil {
 					t.Fatalf("rotation: %v %s", err, out)
 				}
 				source = rotated

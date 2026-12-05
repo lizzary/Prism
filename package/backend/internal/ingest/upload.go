@@ -57,26 +57,8 @@ func (s *Service) Upload(ctx context.Context, groupID string, entries []Entry) (
 	handle, err := s.scheduler.SubmitTracked(tasks.Spec{Type: "upload", Group: g, Session: s.session.Path, Total: total}, func(ctx context.Context, p *tasks.Progress) (any, error) {
 		result := Result{Skipped: skipped, Failed: []Rejected{}}
 		defer s.batchEnded(groupID, &result)
-		for i := int64(0); i < total; i++ {
-			select {
-			case <-ctx.Done():
-				return result, ctx.Err()
-			case n := <-u.ready:
-				u.mu.Lock()
-				item := u.slots[n]
-				u.slots[n].path = ""
-				u.mu.Unlock()
-				err := func() error {
-					defer os.Remove(item.path)
-					return s.process(ctx, groupID, policy, item.path, item.entry, &result)
-				}()
-				if err != nil {
-					return result, err
-				}
-				p.Report("uploading", i+1, total)
-			}
-		}
-		return result, nil
+		err := s.processUpload(ctx, groupID, policy, u, p, &result)
+		return result, err
 	})
 	if err != nil {
 		return m, err
@@ -89,6 +71,52 @@ func (s *Service) Upload(ctx context.Context, groupID string, entries []Entry) (
 	s.mu.Unlock()
 	go s.monitor(u)
 	return m, nil
+}
+
+// Prepare previews concurrently under the scheduler's shared slot limit. The
+// consumer commits in receive order, preserving numbering, overwrite and skip.
+func (s *Service) processUpload(ctx context.Context, group, policy string, u *upload, p *tasks.Progress, result *Result) error {
+	ctx, cancel := context.WithCancel(ctx)
+	total := len(u.slots)
+	ordered := make(chan chan preparedFile, s.scheduler.Parallelism()-1)
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		defer close(ordered)
+		for range total {
+			var n int
+			select {
+			case <-ctx.Done():
+				return
+			case n = <-u.ready:
+			}
+			ready := make(chan preparedFile, 1)
+			select {
+			case ordered <- ready:
+			case <-ctx.Done():
+				return
+			}
+			u.mu.Lock()
+			item := u.slots[n]
+			u.mu.Unlock()
+			workers.Go(func() { ready <- s.prepare(ctx, item.path, item.entry) })
+		}
+	})
+	defer func() {
+		cancel()
+		workers.Wait() // the monitor can now reclaim outstanding slot files
+	}()
+	var done int64
+	for ready := range ordered {
+		file := <-ready
+		err := s.commit(ctx, group, policy, file, result)
+		_ = os.Remove(file.path)
+		if err != nil {
+			return err
+		}
+		done++
+		p.Report("uploading", done, int64(total))
+	}
+	return ctx.Err()
 }
 
 func (s *Service) monitor(u *upload) {

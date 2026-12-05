@@ -1,0 +1,28 @@
+Prism for Windows x64
+
+Extract the whole archive into a writable directory and open prism.exe.
+The terminal shows the actual URL. Type /quit to shut down.
+Configuration, logs and the default gallery are created on first launch.
+This build includes the project frontend at its current integration stage.
+
+Choose the windows-x64 package for CPU inference and turn GPU off in gallery
+settings. The windows-x64-cuda package also supports NVIDIA GPU inference
+with ONNX Runtime's CUDA execution provider. Before enabling GPU, install a
+compatible NVIDIA display driver, the 64-bit CUDA 12.x runtime libraries
+(including cuBLAS and cuFFT), and cuDNN 9.x for CUDA 12. Add their DLL
+directories to PATH and restart Prism. CUDA initialization errors are reported
+as gpuUnavailable. Turn GPU off to use CPU inference. Model weights are
+installed separately.
+
+ONNX Runtime 1.26.0 (MIT)
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.26.0
+CUDA variant: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Windows/1.26.0
+CUDA requirements: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
+llama.cpp v1.1.1, nightly b12977 (MIT)
+https://github.com/ggml-org/llama.cpp/releases/tag/b12977
+FFmpeg and ffprobe 9.1 are Gyan's static GPLv3 essentials build.
+Binary distribution: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+Build information and source: https://www.gyan.dev/ffmpeg/builds/
+FFmpeg source: https://git.ffmpeg.org/gitweb/ffmpeg.git/tag/n9.1
+The corresponding license texts are in dependence/licenses.
+The Microsoft Visual C++ x64 runtime is distributed app-locally.

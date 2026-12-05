@@ -23,6 +23,10 @@ func (s *Service) selection(ctx context.Context) (modelID string, gpu bool, cap 
 		return "", false, cap, err
 	}
 	defer release()
+	return s.selectionLocked(ctx)
+}
+
+func (s *Service) selectionLocked(ctx context.Context) (modelID string, gpu bool, cap Capability, err error) {
 	val, err := settings.Get(ctx, s.session)
 	if err != nil {
 		return "", false, cap, err
@@ -55,13 +59,17 @@ type vectorQuery struct {
 	text, picture []byte
 }
 
-func (s *Service) prepareVectors(ctx context.Context, in Input, hasTerms bool) (v vectorQuery, err error) {
+func (s *Service) prepareVectors(ctx context.Context, in Input, hasTerms bool, gateHeld bool) (v vectorQuery, err error) {
 	semantic := hasTerms && in.Domains.Semantic
 	similar := in.Domains.Similar && in.Image != ""
 	if !semantic && !similar {
 		return v, nil
 	}
-	id, gpu, cap, err := s.selection(ctx)
+	selection := s.selection
+	if gateHeld {
+		selection = s.selectionLocked
+	}
+	id, gpu, cap, err := selection(ctx)
 	if err != nil || !cap.Available {
 		return v, err
 	}
@@ -129,9 +137,9 @@ func (v vectorQuery) add(ctx context.Context, tx *sql.Tx, q *candidateQuery) err
 		model := q.bind(v.model)
 		// Restrict KNN to live content before taking the nearest K hashes.
 		// Expand shared hashes to files and apply the per-domain file cap.
-		exclude := ""
+		exclude := q.authorization("f.group_id")
 		if v.file != "" {
-			exclude = " AND f.id<>" + q.bind(v.file)
+			exclude += " AND f.id<>" + q.bind(v.file)
 		}
 		q.ctes = append(q.ctes, d.name+`_nearest AS MATERIALIZED (SELECT rowid,distance FROM `+spec.Table+`
             WHERE embedding MATCH `+q.bind(d.data)+` AND k=`+q.bind(d.limit)+` AND rowid IN

@@ -275,6 +275,12 @@ type NewColor struct {
 }
 
 func (g *Service) CreateColor(ctx context.Context, config string, in NewColor) (ColorGroup, error) {
+	return g.CreateGroupColor(ctx, "", config, "", in)
+}
+
+// CreateGroupColor creates the first configuration atomically with its first
+// color; existing configurations always require an explicit, owned ID.
+func (g *Service) CreateGroupColor(ctx context.Context, groupID, config, firstName string, in NewColor) (ColorGroup, error) {
 	out := ColorGroup{ID: newID("cg_"), Name: strings.TrimSpace(in.Name), Color: strings.ToLower(in.Color)}
 	if !validName(out.Name, 40) {
 		return out, invalid("name")
@@ -284,11 +290,30 @@ func (g *Service) CreateColor(ctx context.Context, config string, in NewColor) (
 	}
 	var group string
 	err := g.session.Store.Write(ctx, func(tx *sql.Tx) error {
+		if config == "" {
+			if groupID == "" || !validName(firstName, 40) {
+				return invalid("configName")
+			}
+			config = newID("cc_")
+			result, err := tx.ExecContext(ctx, "INSERT INTO color_configs(id,group_id,name,position) SELECT ?,?,?,0 WHERE NOT EXISTS(SELECT 1 FROM color_configs WHERE group_id=?)", config, groupID, strings.TrimSpace(firstName), groupID)
+			if err != nil {
+				return err
+			}
+			if count, _ := result.RowsAffected(); count != 1 {
+				return invalid("configId")
+			}
+			if err := setActive(ctx, tx, groupID, &config); err != nil {
+				return err
+			}
+		}
 		owner, order, err := colorOrder(ctx, tx, config)
 		if err != nil {
 			return err
 		}
 		group = owner
+		if groupID != "" && groupID != owner {
+			return invalid("configId")
+		}
 		idx := len(order)
 		if in.Index != nil {
 			idx = *in.Index
@@ -325,6 +350,10 @@ func (g *Service) CreateColor(ctx context.Context, config string, in NewColor) (
 }
 
 func (g *Service) EditColor(ctx context.Context, id string, name, color *string) error {
+	return g.UpdateColor(ctx, id, name, color, nil)
+}
+
+func (g *Service) UpdateColor(ctx context.Context, id string, name, color *string, position *int) error {
 	if name != nil {
 		n := strings.TrimSpace(*name)
 		if !validName(n, 40) {
@@ -343,6 +372,24 @@ func (g *Service) EditColor(ctx context.Context, id string, name, color *string)
 	err := g.session.Store.Write(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, "SELECT c.group_id FROM color_groups g JOIN color_configs c ON c.id=g.config_id WHERE g.id=?", id).Scan(&group); err != nil {
 			return dbError(err)
+		}
+		if position != nil {
+			var config string
+			if err := tx.QueryRowContext(ctx, "SELECT config_id FROM color_groups WHERE id=?", id).Scan(&config); err != nil {
+				return dbError(err)
+			}
+			_, order, err := colorOrder(ctx, tx, config)
+			if err != nil {
+				return err
+			}
+			if *position < 0 || *position >= len(order) {
+				return invalid("position")
+			}
+			idx := slices.Index(order, id)
+			order = slices.Delete(order, idx, idx+1)
+			if err := writeColorOrder(ctx, tx, slices.Insert(order, *position, id)); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, "UPDATE color_groups SET name=coalesce(?,name),color=coalesce(?,color) WHERE id=?", name, color, id)
 		return err

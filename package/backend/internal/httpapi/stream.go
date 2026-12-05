@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"prism/internal/access"
 )
 
 func (s *server) stream(w http.ResponseWriter, r *http.Request) {
@@ -30,9 +32,20 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 		_ = control.SetWriteDeadline(time.Time{})
 		return nil
 	}
+	revoked := false
 	deliver := func() error {
 		return flush(func() error {
-			for _, event := range sub.Drain() {
+			batch := sub.Drain()
+			if !s.sessionAllowed(r) {
+				revoked = true
+				data, err := json.Marshal(access.LockedStatus())
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(w, "event: access\ndata: %s\n\n", data)
+				return err
+			}
+			for _, event := range batch {
 				data, err := json.Marshal(event.Value, json.FormatNilSliceAsNull(true))
 				if err != nil {
 					return fmt.Errorf("encode %s event: %w", event.Topic, err)
@@ -47,7 +60,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	err := deliver()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
-	for err == nil {
+	for err == nil && !revoked {
 		select {
 		case <-s.stopping:
 			return

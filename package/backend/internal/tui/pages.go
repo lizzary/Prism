@@ -201,6 +201,9 @@ func (m *model) pageKey(s string) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case pageAccess:
+		if !m.snap.Access.LAN {
+			return nil, false
+		}
 		n := len(m.snap.Access.Addresses)
 		switch s {
 		case "left", "up":
@@ -591,7 +594,7 @@ func (m *model) drawAccess(c *canvas, bottom int) {
 	}
 	var code *qr.Code
 	url := ""
-	if m.address > 0 && m.address <= len(a.Addresses) {
+	if a.LAN && m.address > 0 && m.address <= len(a.Addresses) {
 		url = a.Addresses[m.address-1].URL
 		code, _ = qr.Encode(url, qr.L)
 	}
@@ -690,13 +693,13 @@ func (m *model) drawAccess(c *canvas, bottom int) {
 	if a.LAN != a.LANSaved {
 		lanWord = onOff(a.LANSaved, t.onAfterRestart, t.offAfterRestart)
 	}
-	sw(t.serverMode, a.LAN, lanWord, onOff(a.LAN, "/lan off", "/lan on"), a.LAN != a.LANSaved)
+	sw(t.serverMode, a.LAN, lanWord, onOff(a.LANSaved, "/lan off", "/lan on"), a.LAN != a.LANSaved)
 	sw(t.password, a.Password, "", onOff(a.Password, t.pwdOnNote, t.pwdOffNote), a.LAN && !a.Password)
 	mcpExtra := ""
 	if a.MCP {
 		mcpExtra = t.keys(a.MCPKeys)
 	}
-	sw(t.mcp, a.MCP, mcpExtra, onOff(a.MCP, a.MCPURL, t.mcpOffNote), false)
+	sw(t.mcp, a.MCP, mcpExtra, onOff(a.MCP, a.MCPURL+"  /mcp off", t.mcpOffNote), false)
 	if a.LAN && !a.Password && y < bottom-2 {
 		y++
 		m.drawProse(c, margin+2, y, right, t.suggestPassword, m.th.warn)

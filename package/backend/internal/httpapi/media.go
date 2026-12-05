@@ -73,7 +73,8 @@ func (s *server) serveMedia(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, err)
 		return
 	}
-	if hash != "" || r.URL.Query().Get("v") == asset.Hash[:12] {
+	w.Header().Add("Vary", "Cookie")
+	if !s.app.PasswordEnabled() && (hash != "" || r.URL.Query().Get("v") == asset.Hash[:12]) {
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-store")

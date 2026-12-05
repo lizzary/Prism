@@ -37,24 +37,25 @@ type Failure struct {
 func (e Failure) Error() string { return e.Code }
 
 type Task struct {
-	ID         string     `json:"id"`
-	Type       string     `json:"type"`
-	State      string     `json:"state"`
-	Stage      string     `json:"stage"`
-	Processed  int64      `json:"processed"`
-	Total      int64      `json:"total"`
-	Unit       string     `json:"unit"`
-	Kinds      []string   `json:"kinds"`
-	Origin     *string    `json:"origin"`
-	Label      *string    `json:"label"`
-	Group      *Group     `json:"group"`
-	Groups     []Group    `json:"groups"`
-	Queue      *int       `json:"queue"`
-	Result     any        `json:"result"`
-	Error      *Failure   `json:"error"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt"`
+	session, initiator string
+	ID                 string     `json:"id"`
+	Type               string     `json:"type"`
+	State              string     `json:"state"`
+	Stage              string     `json:"stage"`
+	Processed          int64      `json:"processed"`
+	Total              int64      `json:"total"`
+	Unit               string     `json:"unit"`
+	Kinds              []string   `json:"kinds"`
+	Origin             *string    `json:"origin"`
+	Label              *string    `json:"label"`
+	Group              *Group     `json:"group"`
+	Groups             []Group    `json:"groups"`
+	Queue              *int       `json:"queue"`
+	Result             any        `json:"result"`
+	Error              *Failure   `json:"error"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	StartedAt          *time.Time `json:"startedAt"`
+	FinishedAt         *time.Time `json:"finishedAt"`
 }
 
 type Spec struct {
@@ -84,18 +85,19 @@ var taskTypes = map[string]struct{ lane, stage string }{
 }
 
 type job struct {
-	task                     Task
-	committing               bool
-	lane, session, initiator string
-	run                      Runner
-	ctx                      context.Context
-	cancel                   context.CancelCauseFunc
-	done                     chan struct{}
+	task       Task
+	committing bool
+	lane       string
+	run        Runner
+	ctx        context.Context
+	cancel     context.CancelCauseFunc
+	done       chan struct{}
 }
 
 type Scheduler struct {
 	mu            sync.Mutex
 	slots         *semaphore.Weighted
+	parallelism   int
 	bus           *events.Bus
 	log           *slog.Logger
 	active        []*job // creation order
@@ -118,10 +120,13 @@ func New(parallelism int, bus *events.Bus, log *slog.Logger) *Scheduler {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Scheduler{slots: semaphore.NewWeighted(int64(Parallelism(parallelism))), bus: bus, log: log.With("module", "tasks")}
+	parallelism = Parallelism(parallelism)
+	s := &Scheduler{slots: semaphore.NewWeighted(int64(parallelism)), parallelism: parallelism, bus: bus, log: log.With("module", "tasks")}
 	s.publish()
 	return s
 }
+
+func (s *Scheduler) Parallelism() int { return s.parallelism }
 
 // Unit acquires one FIFO work slot for the duration of the current unit.
 // The callback finishes that unit even when cancellation arrives midway.
@@ -176,9 +181,10 @@ func (s *Scheduler) SubmitTracked(spec Spec, run Runner) (Handle, error) {
 		spec.Stage = kind.stage
 	}
 	j := &job{
-		lane: kind.lane, session: spec.Session, initiator: spec.Initiator,
-		run: run, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		lane: kind.lane,
+		run:  run, ctx: ctx, cancel: cancel, done: make(chan struct{}),
 		task: Task{
+			session: spec.Session, initiator: spec.Initiator,
 			ID: "t_" + strings.ToLower(ulid.Make().String()), Type: spec.Type, State: "queued", Stage: spec.Stage,
 			Unit: spec.Unit, Total: spec.Total, Kinds: slices.Clone(spec.Kinds),
 			Groups: slices.Clone(spec.Groups), CreatedAt: time.Now(),
@@ -468,7 +474,7 @@ func (s *Scheduler) stop(ctx context.Context, session string, all bool) error {
 	}
 	var wait []<-chan struct{}
 	for _, j := range slices.Clone(s.active) {
-		if !all && (j.session != session || j.task.Type == "model-download") {
+		if !all && (j.task.session != session || j.task.Type == "model-download") {
 			continue
 		}
 		s.cancelJob(j)
@@ -484,4 +490,16 @@ func (s *Scheduler) stop(ctx context.Context, session string, all bool) error {
 		}
 	}
 	return nil
+}
+
+// Owned returns a retained task only to the gallery and key that submitted it.
+func (s *Scheduler) Owned(id, session, initiator string) (Task, bool) {
+	if initiator != "" {
+		for _, t := range s.Snapshot() {
+			if t.ID == id && t.session == session && t.initiator == initiator {
+				return t, true
+			}
+		}
+	}
+	return Task{}, false
 }

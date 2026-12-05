@@ -38,11 +38,13 @@ func (a *testApplication) Info() any {
 	}
 	return a.info
 }
-func (a *testApplication) Switching() bool { return a.switching }
+func (a *testApplication) Switching() bool  { return a.switching }
+func (a *testApplication) MCPEnabled() bool { return false }
 func (a *testApplication) Resources(context.Context) (*Resources, func(), error) {
 	return nil, nil, errors.New("no gallery")
 }
-func (a *testApplication) PasswordEnabled() bool { return a.locked }
+func (a *testApplication) PasswordEnabled() bool    { return a.locked }
+func (a *testApplication) SessionValid(string) bool { return false }
 func (a *testApplication) Settings(context.Context) (any, error) {
 	return map[string]string{"theme": "dark"}, nil
 }

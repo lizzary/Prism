@@ -36,10 +36,15 @@ type galleryClient struct {
 }
 
 func newGalleryClient(t *testing.T) *galleryClient {
+	return galleryClientWithParallelism(t, 1)
+}
+
+func galleryClientWithParallelism(t *testing.T, workers int) *galleryClient {
 	a := newApp(t.Context(), t.TempDir(), "test", func() {})
 	a.cfg = config.Default(a.home)
+	a.cfg.Performance.Parallelism = workers
 	a.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	a.scheduler = tasks.New(1, a.bus, a.logger)
+	a.scheduler = tasks.New(workers, a.bus, a.logger)
 	a.initModels()
 	t.Cleanup(a.models.Close)
 	if err := a.attach(t.Context(), a.cfg.Library.Path, nil); err != nil {

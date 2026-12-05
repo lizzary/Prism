@@ -20,9 +20,12 @@ import (
 )
 
 func fixture(t *testing.T) (*Service, string, string) {
+	return fixtureWithParallelism(t, 2)
+}
+func fixtureWithParallelism(t *testing.T, workers int) (*Service, string, string) {
 	t.Helper()
 	ctx := t.Context()
-	session, err := library.Open(ctx, t.TempDir(), 2)
+	session, err := library.Open(ctx, t.TempDir(), workers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +35,7 @@ func fixture(t *testing.T) (*Service, string, string) {
 		}
 	})
 	bus := events.New()
-	scheduler := tasks.New(2, bus, nil)
+	scheduler := tasks.New(workers, bus, nil)
 	g := gallery.New(session, bus)
 	m := media.New(ctx, session.Path, t.TempDir())
 	c, err := g.CreateGroup(ctx, "one")
@@ -58,7 +61,7 @@ func fixture(t *testing.T) (*Service, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := New(ctx, session, g, m, nil, scheduler, bus, 2, nil)
+	svc, err := New(ctx, session, g, m, nil, scheduler, bus, workers, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

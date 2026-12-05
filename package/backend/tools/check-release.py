@@ -109,6 +109,8 @@ def check(archive, version, lan, wsl):
     with tempfile.TemporaryDirectory(prefix="prism-release-") as temp:
         root = Path(temp) / "Prism"
         with zipfile.ZipFile(archive) as bundle:
+            if any(name.replace("\\", "/").startswith("frontend/mock/") for name in bundle.namelist()):
+                raise RuntimeError("Release contains the retired sample gallery. Rebuild the frontend and package it again.")
             bundle.extractall(root)
         for name in ("data", "logs", "config.toml"):
             if (root / name).exists():

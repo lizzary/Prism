@@ -1,7 +1,7 @@
 import { action, get, request } from './http.js';
 import { expandTable } from './compact.js';
 import { liveStore } from './realtime.js';
-import { AGE_REMIND_EVERY_H, INDEX_KINDS, RULE_LIMITS, nextReminderAt, remindStep } from '../domain/indexing.js';
+import { INDEX_KINDS, RULE_LIMITS, remindStep } from '../domain/indexing.js';
 
 const modelPath = id => 'models/' + encodeURIComponent(id);
 export const models = {
@@ -39,7 +39,7 @@ export const reindex = (ids, kinds) => start('files/reindex', { ids, kinds });
 export const indexing = {
   ...liveStore('index', '/api/index', initial, overview),
   KINDS: INDEX_KINDS,
-  rules: { remindStep, nextReminderAt, ageEvery: AGE_REMIND_EVERY_H, limits: RULE_LIMITS },
+  rules: { remindStep, limits: RULE_LIMITS },
   async files({ groupId, show = 'needs', kind, state, text } = {}) {
     // Selecting part of a ray replaces the ordinary needs/all filter, including when it selects completed files.
     const table = await get('index/files', {

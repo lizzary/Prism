@@ -75,9 +75,11 @@ export default {
       skipped: '已跳过 {n} 个', failed: '{n} 个失败',
     },
     errors: {
-      modelMissing: '标签模型尚未下载', imageModelMissing: '没有正在使用的图像索引模型', groupMissing: '分组已不存在',
+      modelMissing: '没有可用的标签模型', imageModelMissing: '没有正在使用的图像索引模型', groupMissing: '分组已不存在',
       invalid: '请求参数无效', unauthorized: '请先登录', forbidden: '没有执行此操作的权限', notFound: '项目已不存在',
-      conflict: '项目状态已变化', busy: '另一个操作正在进行', nothing: '没有符合条件的文件',
+      wrongPassword: '密码不正确', tooShort: '新密码太短', rateLimited: '尝试次数过多，请稍后再试',
+      confirmLast: '删除最后一个快照将清空快照历史，请确认后继续',
+      conflict: '操作与当前状态冲突', busy: '另一个操作正在进行', nothing: '没有需要处理的内容',
       switching: '正在切换图库', libraryUnavailable: '图库不可用', engineMissing: '推理引擎不可用',
       unsupported: '不支持的文件类型', unreadable: '无法读取文件', diskFull: '磁盘空间不足',
       interrupted: '数据传输中断', network: '网络连接失败', noSource: '此模型没有下载地址',
@@ -309,6 +311,7 @@ export default {
     errors: {
       empty: '文件名不能为空', absolute: '文件名必须是相对路径', dotSegment: '不能使用 . 或 .. 作为目录名', emptySegment: '目录名不能为空',
       noFileName: '最后一段需要是文件名', reserved: '不能使用系统保留名称', trailingDot: '目录名不能以点或空格结尾',
+      invalidKey: '模板中含有不可用的键', invalidText: '模板文字中含有不允许的字符', invalidSegment: '无法识别这个模板片段',
       noDir: '请选择导出文件夹', noGroups: '请至少选择一个分组',
     },
   },

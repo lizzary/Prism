@@ -4,7 +4,7 @@ import { reindex } from './indexing.js';
 import { download } from './transfers.js';
 import * as arrange from '../domain/arrange.js';
 import * as ordering from '../domain/colorOrder.js';
-import { autoCovers, coverEdits, MAX_COVERS } from '../domain/covers.js';
+import { coverEdits, MAX_COVERS } from '../domain/covers.js';
 
 export { events } from './realtime.js';
 export { FILE_KINDS } from '../domain/files.js';
@@ -20,4 +20,4 @@ export const files = { ...fileOperations, reindex, download };
 export const groupPage = { ...group, upload };
 export const browsing = arrange;
 export const colorOrder = ordering;
-export const covers = { ...coverEdits, auto: autoCovers, MAX: MAX_COVERS };
+export const covers = { ...coverEdits, MAX: MAX_COVERS };

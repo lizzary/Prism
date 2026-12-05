@@ -89,3 +89,66 @@ test('a group polls its revision, reloads on reconnect and discards in-flight da
     unsubscribe();
   }
 });
+
+test('a rejected cover edit rolls back its preview and reports the failed write', async t => {
+  const { groupActions } = await import('../src/bridge/index.js');
+  const { feedOf } = await import('../src/bridge/feed.js');
+  const { groupPage } = await import('../src/data/api/index.js');
+  const file = { id: 'f', kind: 'image' };
+  t.mock.method(groupPage, 'load', async () => ({ group: { covers: [] }, files: [file], rev: 1 }));
+  const response = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url, '/api/groups/cover-edit');
+    assert.equal(options.method, 'PATCH');
+    assert.deepEqual(JSON.parse(options.body), { covers: ['f'] });
+    return response.promise;
+  });
+  const feed = feedOf('cover-edit');
+  await feed.load();
+  const { saved } = groupActions.addCover('cover-edit', file.id);
+  assert.equal(feed.getSnapshot().data.group.cover.id, file.id);
+  response.resolve(Response.json({ error: { code: 'conflict' } }, { status: 409 }));
+  await assert.rejects(saved, { code: 'conflict' });
+  assert.deepEqual(feed.getSnapshot().data.group.covers, []);
+});
+
+test('returning to automatic covers and deleting a cover use the gallery’s replacements', async t => {
+  const { groupActions } = await import('../src/bridge/index.js');
+  const { feedOf } = await import('../src/bridge/feed.js');
+  const { groupPage, library, files } = await import('../src/data/api/index.js');
+  const id = 'auto-covers';
+  const first = { id: 'first', kind: 'image', size: 5 };
+  const other = { id: 'other', kind: 'image', size: 4 };
+  let items = [first, other], serverCovers = [first], auto = false;
+  t.mock.method(groupPage, 'load', async () => ({
+    files: items, group: { covers: serverCovers, cover: serverCovers[0] ?? null, coverAuto: auto, bytes: items.reduce((n, f) => n + f.size, 0), videoCount: 0 },
+  }));
+  const feed = feedOf(id);
+  await feed.load();
+  const edit = Promise.withResolvers();
+  t.mock.method(library, 'updateGroup', (groupId, patch) => {
+    assert.equal(groupId, id);
+    assert.equal(patch.coverFileIds, null);
+    return edit.promise;
+  });
+  const { saved } = groupActions.removeCover(id, first.id);
+  const covers = () => feed.getSnapshot().data.group.covers;
+  assert.deepEqual(covers(), [first]);
+  auto = true;
+  serverCovers = [other];
+  edit.resolve();
+  await saved;
+  assert.deepEqual(covers(), [other]);
+
+  for (const target of [other, first]) {
+    const deletion = Promise.withResolvers();
+    t.mock.method(files, 'remove', () => deletion.promise);
+    const deleting = groupActions.remove(id, [target.id]);
+    assert.deepEqual(covers(), []);
+    items = items.filter(f => f.id !== target.id);
+    serverCovers = items;
+    deletion.resolve({ count: 1 });
+    await deleting;
+    assert.deepEqual(covers(), serverCovers);
+  }
+});

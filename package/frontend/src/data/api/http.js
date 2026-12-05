@@ -1,3 +1,5 @@
+import { apiErrorMessage } from '../../i18n/apiErrors.js';
+
 const errorListeners = new Set();
 let sessionEpoch = 0;
 
@@ -12,8 +14,9 @@ export function onApiError(listener) {
 
 export class ApiError extends Error {
   constructor(status, detail) {
-    super(detail?.message || `HTTP ${status}`);
-    Object.assign(this, detail, { status, code: detail?.code ?? 'httpError' });
+    super(apiErrorMessage(status, detail, globalThis.document?.documentElement?.lang));
+    const { message: serverMessage, ...fields } = detail ?? {};
+    Object.assign(this, fields, { serverMessage, status, code: detail?.code ?? 'httpError' });
   }
 }
 

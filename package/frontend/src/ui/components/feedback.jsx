@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { onLibraryBoundary } from '../../bridge/index.js';
 import { Icon } from '../icons/Icon.jsx';
 import { Portal } from './overlay.jsx';
 import s from './feedback.module.css';
@@ -83,6 +84,13 @@ let toasts = [];
 let seq = 0;
 const subs = new Set();
 const publish = () => { for (const fn of subs) fn(); };
+// An undo action and its file or group IDs belong to the gallery that issued it.
+onLibraryBoundary(() => {
+  if (toasts.length) {
+    toasts = [];
+    publish();
+  }
+});
 export function toast(message, { tone = 'info', icon, action, duration = 3800 } = {}) {
   const id = ++seq;
   toasts = [...toasts, { id, message, tone, icon, action, state: 'in' }];

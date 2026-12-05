@@ -125,9 +125,27 @@ function handleDisconnect() {
   }, 1200);
 }
 
+// Retire data left by the browser-only gallery, including its tab login.
+function clearLegacyStorage() {
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try {
+      const storage = globalThis[name];
+      if (!storage) continue;
+      // Storage may reorder its remaining keys after a removal.
+      const legacyKeys = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key?.startsWith('prism.mock.')) legacyKeys.push(key);
+      }
+      for (const key of legacyKeys) storage.removeItem(key);
+    } catch { /* Browser storage may be disabled. */ }
+  }
+}
+
 export function startAccess() {
   if (!started) {
     started = true;
+    clearLegacyStorage();
     systemTheme?.addEventListener('change', showPrefs);
     onApiError((err) => {
       if (err.code === 'unauthorized' && !changingCredential) applyAccess({ locked: true });
@@ -149,7 +167,7 @@ export function startAccess() {
 }
 
 function failed(err) {
-  return { ok: false, error: err.code === 'wrongPassword' ? 'wrong' : err.code, message: err.message, retryIn: err.retryIn };
+  return { ok: false, error: err.code, message: err.message, retryIn: err.retryIn };
 }
 async function changeAccess(path, method, body, rotatesCookie = false) {
   // An open stream carries the cookie it was opened with. Stop it before this

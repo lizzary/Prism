@@ -7,6 +7,9 @@ import { feedOf, refreshFeeds, useFeed, REFRESH_MS } from './feed.js';
 export { useDebounced, REFRESH_MS };
 export const startAccess = api.startAccess;
 export const libraryGeneration = api.events.generation;
+export const onLibraryBoundary = (listener) => api.events.subscribe((topic) => {
+  if (topic === 'sessionEnd' || topic === 'reset') listener();
+});
 export const useLibraryGeneration = () => useSyncExternalStore(api.events.subscribe, libraryGeneration);
 export const useConnectionRevision = () => useSyncExternalStore(api.events.subscribe, api.events.connectionRevision);
 export const FILE_KINDS = api.FILE_KINDS;
@@ -69,7 +72,7 @@ export function useGroupPictures(id) {
   };
   return { ...query, data, loadMore };
 }
-/** A group's covers: MAX, Prism's own picks (auto) and the edits a list of covers goes through — see data/domain/covers.js. */
+/** Limits and edits for a group's cover list. Automatic picks come from the gallery. */
 export const coverRules = api.covers;
 
 export const libraryActions = {
@@ -108,11 +111,11 @@ const withColor = (colors, configId, colorId) => {
   if (colorId) next[configId] = colorId; else delete next[configId];
   return next;
 };
-/** The page with `ids` as the group's covers (null: Prism picks them), the way the data layer will answer. */
+/** Preview a manual edit. While awaiting automatic picks, keep the server's covers that still exist. */
 const withCovers = (d, ids) => {
   const byId = new Map(d.files.map((f) => [f.id, f]));
   const chosen = (ids ?? []).map((x) => byId.get(x)).filter(Boolean);
-  const covers = (chosen.length ? chosen : api.covers.auto(d.files)).map(ref);
+  const covers = chosen.length ? chosen.map(ref) : d.group.covers.filter((f) => byId.has(f.id));
   return { ...d, group: { ...d.group, covers, cover: covers[0] ?? null, coverAuto: !chosen.length } };
 };
 const without = (d, gone) => {
@@ -127,20 +130,18 @@ const without = (d, gone) => {
       videoCount: d.group.videoCount - left.filter((f) => f.kind === 'video').length,
     },
   };
-  // a deleted cover leaves the covers (and Prism's own picks are picked again)
+  // Remove deleted covers immediately. The next response supplies any replacements.
   return withCovers(next, d.group.coverAuto ? null : d.group.covers.map((c) => c.id).filter((x) => !gone.has(x)));
 };
 /**
- * Edit a group's covers, starting from the ones its page shows now. Answers at once (the change shows at once too,
- * while it is written): → { ok, full (no room for another) }
+ * Preview an edit immediately. A full shelf rejects it locally; otherwise saved settles with the backend write.
  */
 const editCovers = (id, edit) => {
   const d = feedOf(id).getSnapshot().data;
-  if (!d?.group) return { ok: false };
+  if (!d?.group) return {};
   const next = edit(d.group.covers.map((c) => c.id));
-  if (!next) return { ok: false, full: true };
-  groupActions.setCovers(id, next.length ? next : null).catch(() => {});
-  return { ok: true };
+  if (!next) return { full: true };
+  return { saved: groupActions.setCovers(id, next.length ? next : null) };
 };
 
 /** Changes to a group's files and colour groups. Those made on the page show at once (optimistically). */
@@ -159,9 +160,9 @@ export const groupActions = {
   restore: thenRefresh(api.files.restore),
   /** ids: the covers, the main one first; null: Prism picks them. */
   setCovers: (id, ids) => feedOf(id).change((d) => withCovers(d, ids), () => api.library.updateGroup(id, { coverFileIds: ids })),
-  /** A picture joins the covers at the end. → { ok, full } */
+  /** A picture joins the covers at the end. */
   addCover: (id, fileId) => editCovers(id, (ids) => api.covers.add(ids, fileId)),
-  /** A picture becomes the main cover (joining the covers if it was not one). → { ok } */
+  /** A picture becomes the main cover (joining the covers if it was not one). */
   mainCover: (id, fileId) => editCovers(id, (ids) => api.covers.main(ids, fileId)),
   removeCover: (id, fileId) => editCovers(id, (ids) => api.covers.remove(ids, fileId)),
   setActiveConfig: (id, configId) => feedOf(id).change((d) => ({ ...d, activeConfigId: configId }), () => api.groupPage.setActiveConfig(id, configId)),
@@ -275,7 +276,7 @@ export const modelActions = {
 
 // ------------------------------------------------------------------ the index (tags, image index, metadata)
 export const INDEX_KINDS = api.indexing.KINDS;
-/** How the rules of automatic indexing remind (to show them): remindStep(count), nextReminderAt(waiting, count), ageEvery, limits. */
+/** Input limits and the reminder interval displayed by the automatic indexing settings. */
 export const indexRules = api.indexing.rules;
 /** The whole gallery's index (see data/api: indexing), live. */
 export const useIndexOverview = () => useLive(api.indexing);
@@ -321,7 +322,7 @@ export const indexActions = {
 export const prefetchIndex = () => prefetch(indexFilesKey({ groupId: null, show: 'needs', kind: null, state: null, text: '' }), () => api.indexing.files({ show: 'needs' }), INDEX_TOPICS);
 
 // ------------------------------------------------------------------ statistics
-/** What the statistics page draws with: its parts, buckets, types, metrics and ranges, and the day arithmetic (data/domain/stats.js). */
+/** Storage parts, bucket labels, metrics, time ranges and calendar arithmetic for the statistics page. */
 export const statsRules = api.stats;
 // (the folder's parts change with the image index and the snapshots; a scope's files only with the gallery)
 const STORAGE_TOPICS = ['library', 'snapshots', 'index'];

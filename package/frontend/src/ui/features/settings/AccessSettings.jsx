@@ -53,7 +53,7 @@ export function PasswordSetting({ highlight }) {
     const res = mode === 'off' ? await accessActions.disablePassword(form.current) : await accessActions.setPassword({ current: form.current, next: form.next });
     setSaving(false);
     if (!res.ok) {
-      if (res.error === 'wrong') setWrong(true);
+      if (res.error === 'wrongPassword') setWrong(true);
       else toast(res.message, { tone: 'error' });
       return;
     }

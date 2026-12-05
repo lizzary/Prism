@@ -309,7 +309,7 @@ func TestVideoPoster(t *testing.T) {
 		t.Skip("set PRISM_TEST_DEPENDENCE to an installation with ffmpeg and ffprobe")
 	}
 	s, _ := testService(t, dep)
-	file := filepath.Join("..", "..", "..", "frontend", "public", "mock", "loop.webm")
+	file := filepath.Join("..", "..", "testdata", "media", "video.webm")
 	m, err := s.Prepare(t.Context(), file, time.Time{})
 	if err != nil {
 		t.Fatal(err)

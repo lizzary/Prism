@@ -7,6 +7,7 @@ import { useFormat } from '../../lib/format.js';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Picture } from '../../components/media.jsx';
+import { toast } from '../../components/feedback.jsx';
 import { prepareFile } from '../../lib/prepareFile.js';
 import s from './HomeHero.module.css';
 
@@ -114,16 +115,19 @@ function RandomDeck({ excludeId }) {
   const [face, setFace] = useState(0);
   const [drawing, setDrawing] = useState(false);
   const [drawn, setDrawn] = useState(null);           // the file that came up
-  const timers = useRef([]);
+  const timers = useRef(null);
   useEffect(() => {
-    let alive = true;
-    const pending = timers.current;
-    libraryActions.sampleFiles(8).then((list) => { if (alive) setCards(list.map((f) => mediaUrl(f, 'low'))); });
-    return () => { alive = false; pending.forEach(clearTimeout); };
+    const pending = [];
+    timers.current = pending;
+    libraryActions.sampleFiles(8).then((list) => {
+      if (timers.current === pending) setCards(list.map((f) => mediaUrl(f, 'low')));
+    }, (err) => { if (timers.current === pending) toast(err.message, { tone: 'warn' }); });
+    return () => { timers.current = null; pending.forEach(clearTimeout); };
   }, []);
 
   const draw = async () => {
-    if (drawing || !cards.length) return;
+    const pending = timers.current;
+    if (drawing || !pending || !cards.length) return;
     setDrawing(true);
     const pick = libraryActions.randomFile(excludeId);
     // the top card then shows the very picture the lightbox opens on, so the two are one as it travels
@@ -131,12 +135,24 @@ function RandomDeck({ excludeId }) {
     pick.then((hit) => hit && prepareFile(hit.group.id, hit.file)).then((url) => { picture = url; }, () => {});
     // riffle: quick at first, slowing down
     let at = 0;
-    for (let i = 0; i < 9; i++) { at += 55 + i * i * 7; timers.current.push(setTimeout(() => setFace((f) => (f + 1) % cards.length), at)); }
-    const [hit] = await Promise.all([pick, new Promise((r) => setTimeout(r, at + 60))]);
+    for (let i = 0; i < 9; i++) { at += 55 + i * i * 7; pending.push(setTimeout(() => setFace((f) => (f + 1) % cards.length), at)); }
+    let hit;
+    try {
+      [hit] = await Promise.all([pick, new Promise((r) => setTimeout(r, at + 60))]);
+    } catch (err) {
+      if (timers.current === pending) {
+        pending.splice(0).forEach(clearTimeout);
+        setDrawing(false);
+        toast(err.message, { tone: 'warn' });
+      }
+      return;
+    }
+    if (timers.current !== pending) return;
+    pending.length = 0;
     if (!hit) { setDrawing(false); return; }
     setDrawn(hit.file.id);
     setCards((c) => { const next = [...c]; next[(face + 9) % c.length] = picture ?? mediaUrl(hit.file, 'low'); return next; });
-    timers.current.push(setTimeout(() => navigate(paths.file(hit.group.id, hit.file.id)), 260));
+    pending.push(setTimeout(() => navigate(paths.file(hit.group.id, hit.file.id)), 260));
   };
 
   const at = (k) => cards[(face + k) % Math.max(1, cards.length)];

@@ -214,8 +214,10 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
         toast(t('group.cover.full', { n: coverRules.MAX }), { tone: 'warn', icon: 'cover', action: fileId ? undefined : { label: t('group.covers.edit'), onClick: () => editGroup({ focus: 'covers' }) } });
         return false;
       }
-      if (!r.ok) return false;
-      toast(note, { tone: 'ok', icon: 'cover', action: { label: t('common.undo'), onClick: () => groupActions.setCovers(id, before) } });
+      if (!r.saved) return false;
+      const warn = (err) => toast(err.message, { tone: 'warn' });
+      const undo = () => groupActions.setCovers(id, before).catch(warn);
+      r.saved.then(() => toast(note, { tone: 'ok', icon: 'cover', action: { label: t('common.undo'), onClick: undo } }), warn);
       return true;
     },
     main(fid) {
@@ -295,16 +297,21 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
   };
   const onDropSection = (key, index) => {
     const keys = arranged.sections.filter((x) => x.key !== NONE).map((x) => x.key);
-    const next = moveTo(keys, key, index);
-    if (next.join() !== keys.join()) groupActions.reorderColorGroups(id, data.activeConfigId, next);
+    return orderColors(moveTo(keys, key, index));
   };
   /** A new order for the colour groups (from the outline). `note`: say so, with a way back (sorting, a batch moved far). */
-  const orderColors = (next, note) => {
+  const orderColors = async (next, note) => {
     const before = arranged.sections.filter((x) => x.key !== NONE).map((x) => x.key);
     if (next.join() === before.join()) return;
     const config = data.activeConfigId;
-    groupActions.reorderColorGroups(id, config, next);
-    if (note) toast(note, { icon: 'sort', action: { label: t('common.undo'), onClick: () => groupActions.reorderColorGroups(id, config, before) } });
+    const warn = (err) => toast(err.message, { tone: 'warn' });
+    try {
+      await groupActions.reorderColorGroups(id, config, next);
+      const undo = () => groupActions.reorderColorGroups(id, config, before).catch(warn);
+      if (note) toast(note, { icon: 'sort', action: { label: t('common.undo'), onClick: undo } });
+    } catch (err) {
+      warn(err);
+    }
   };
 
   // ------------------------------------------------------------------ the colour-group outline beside the files

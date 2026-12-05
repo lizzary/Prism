@@ -60,7 +60,7 @@ export function LoginPage({ opening, onOpened }) {
     setStatus('checking');
     const res = await accessActions.login(value);
     if (res.ok) { setStatus('ok'); return; }
-    if (res.error !== 'wrong' && !res.retryIn) {
+    if (res.error !== 'wrongPassword' && !res.retryIn) {
       setStatus('idle'); toast(res.message, { tone: 'error' }); return;
     }
     setValue('');

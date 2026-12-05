@@ -297,7 +297,7 @@ func TestVideoUploadAndRange(t *testing.T) {
 	res.Media = media.New(res.Lifetime, res.Session.Path, deps)
 	res.Ingest = ingest.New(res.Session, res.Gallery, res.Media, res.Index, c.app.scheduler, c.app.bus, c.app.logger)
 	c.app.resources = &res
-	source, err := os.ReadFile(filepath.Join("..", "..", "..", "frontend", "public", "mock", "loop.webm"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "testdata", "media", "video.webm"))
 	if err != nil {
 		t.Fatal(err)
 	}

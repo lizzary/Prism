@@ -1,6 +1,4 @@
-// The statistics page's rules: what a database folder is made of, how file sizes fall into buckets, the file types
-// told apart, and the arithmetic of the daily activity record (streaks, moving averages, ranges of days).
-// Everything here is pure; the backend counts, the UI draws.
+// Labels and chart calculations for statistics returned by the backend.
 
 /**
  * The parts of a database folder, in the order they are drawn: the files themselves; what Prism makes from them —
@@ -19,16 +17,6 @@ export const SIZE_BUCKETS = [
   { id: 'b4', min: 16 * MB, max: 64 * MB },
   { id: 'b5', min: 64 * MB, max: Infinity },
 ];
-export const bucketOf = (size) => SIZE_BUCKETS.findIndex((b) => size < b.max);
-
-/** File types told apart (each keeps its colour wherever it is drawn); the rest are counted together as 'other'. */
-export const FILE_TYPES = ['png', 'jpg', 'webp', 'gif', 'mp4', 'webm'];
-export const OTHER_TYPE = 'other';
-export function typeOf(ext) {
-  const e = String(ext ?? '').toLowerCase();
-  if (e === 'jpeg') return 'jpg';
-  return FILE_TYPES.includes(e) ? e : OTHER_TYPE;
-}
 
 /** What the activity record counts per day (the page draws these). */
 export const ACTIVITY_METRICS = ['time', 'added', 'opened'];
@@ -61,25 +49,6 @@ export function weekdayOf(day) {
 /** A day counts as one with Prism when it was in use for a minute or more. */
 export const usedOn = (rec) => (rec?.seconds ?? 0) >= 60;
 
-/**
- * Runs of days with Prism, over records oldest first ending today: { current (ending today — or yesterday, while
- * today has not begun), longest, longestEnd (its last day) }.
- */
-export function streaks(days) {
-  let run = 0, longest = 0, longestEnd = null;
-  for (const d of days) {
-    run = usedOn(d) ? run + 1 : 0;
-    if (run > longest) { longest = run; longestEnd = d.day; }
-  }
-  let current = 0;
-  for (let i = days.length - 1; i >= 0; i--) {
-    if (usedOn(days[i])) current++;
-    else if (i === days.length - 1) continue;          // today has not had its minute yet: yesterday's run still holds
-    else break;
-  }
-  return { current, longest, longestEnd };
-}
-
 /** The mean of each value and the `n − 1` before it (fewer at the start). */
 export function movingAverage(values, n = 7) {
   const out = new Array(values.length);
@@ -97,11 +66,4 @@ export function metricOf(rec, metric) {
   if (!rec) return 0;
   if (metric === 'time') return Math.round((rec.seconds ?? 0) / 60);
   return rec[metric] ?? 0;
-}
-
-/** The middle value (sizes are given sorted ascending). */
-export function median(sorted) {
-  if (!sorted.length) return 0;
-  const k = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[k] : (sorted[k - 1] + sorted[k]) / 2;
 }

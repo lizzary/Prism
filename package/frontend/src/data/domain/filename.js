@@ -17,24 +17,6 @@ export function stripIllegal(text, { pathless = false } = {}) {
   return { text: out, removed };
 }
 
-const FULLWIDTH = { '<': '＜', '>': '＞', ':': '：', '"': '＂', '|': '｜', '?': '？', '*': '＊', '/': '／', '\\': '＼' };
-
-/** Make an expanded value safe for one path segment (it never introduces a folder). */
-export function sanitizeValue(value) {
-  return String(value ?? '')
-    .replace(/[\u0000-\u001f]/g, '')
-    .replace(/[<>:"|?*/\\]/g, (c) => FULLWIDTH[c])
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** Trailing dots and spaces are dropped by Windows; reserved device names get a suffix. */
-export function finishSegment(seg) {
-  let s = seg.replace(/[. ]+$/g, '');
-  if (RESERVED.test(s)) s = `${s}_`;
-  return s;
-}
-
 /**
  * Structural problems of a template. Returns [{ code }]:
  *   empty · absolute · dotSegment · emptySegment · noFileName · reserved · trailingDot
@@ -63,17 +45,4 @@ export function validateTemplate(tokens) {
     }
   });
   return errors;
-}
-
-/** Split an expanded path into segments. */
-export const splitPath = (s) => s.split(SEP);
-
-/** "name(1).ext" style de-duplication (case-insensitive, like Windows). */
-export function uniqueName(base, ext, taken) {
-  const make = (n) => `${base}${n ? `(${n})` : ''}${ext ? `.${ext}` : ''}`;
-  let n = 0;
-  while (taken.has(make(n).toLowerCase())) n++;
-  const name = make(n);
-  taken.add(name.toLowerCase());
-  return name;
 }

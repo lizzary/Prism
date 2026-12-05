@@ -75,9 +75,11 @@ export default {
       skipped: '{n} skipped', failed: '{n} failed',
     },
     errors: {
-      modelMissing: 'The tagging model isn’t downloaded', imageModelMissing: 'No image index model is in use', groupMissing: 'The group no longer exists',
+      modelMissing: 'No tagging model is available', imageModelMissing: 'No image index model is in use', groupMissing: 'The group no longer exists',
       invalid: 'Invalid request', unauthorized: 'Sign in to continue', forbidden: 'Permission denied', notFound: 'Item no longer available',
-      conflict: 'The item has changed', busy: 'Another operation is in progress', nothing: 'No matching files to process',
+      wrongPassword: 'Incorrect password', tooShort: 'The new password is too short', rateLimited: 'Too many attempts. Try again later.',
+      confirmLast: 'Confirm that you want to clear the snapshot history by deleting the last snapshot.',
+      conflict: 'The operation conflicts with the current state', busy: 'Another operation is in progress', nothing: 'Nothing to process',
       switching: 'The library is switching', libraryUnavailable: 'Library unavailable', engineMissing: 'Inference engine unavailable',
       unsupported: 'Unsupported file type', unreadable: 'The file could not be read', diskFull: 'Not enough disk space',
       interrupted: 'The transfer was interrupted', network: 'Network error', noSource: 'No download address is available for this model',
@@ -313,6 +315,7 @@ export default {
     errors: {
       empty: 'The file name is empty', absolute: 'The file name must be a relative path', dotSegment: '. and .. cannot be folder names', emptySegment: 'A folder name is empty',
       noFileName: 'The last part must be a file name', reserved: 'That name is reserved by Windows', trailingDot: 'Folder names cannot end with a dot or a space',
+      invalidKey: 'This key cannot be used in the template', invalidText: 'The template contains a disallowed character', invalidSegment: 'Unrecognized template segment',
       noDir: 'Choose a folder to export to', noGroups: 'Choose at least one group',
     },
   },

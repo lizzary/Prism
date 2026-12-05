@@ -1,9 +1,8 @@
 import { request } from './http.js';
 import { events } from './realtime.js';
 import { expandTable } from './compact.js';
-import { cleanView } from '../domain/arrange.js';
+import { cleanView, QUALITY_LEVELS } from '../domain/arrange.js';
 import { cleanBoard, PLAIN } from '../domain/board.js';
-import { QUALITIES } from '../domain/files.js';
 
 const group = (id) => `/api/groups/${encodeURIComponent(id)}`;
 const colorConfig = (id) => `/api/color-configs/${encodeURIComponent(id)}`;
@@ -121,8 +120,8 @@ export const groupPage = {
   colorConfigs: (id) => request(`${group(id)}/color-configs`).then(configList),
   saveColorConfigs(id, { configs, activeConfigId }) {
     const items = configs.map(({ id, name, groups }) => ({
-      id, name: name.trim() || '—',
-      colorGroups: groups.map(({ id, name, color }) => ({ id, name: name.trim() || '—', color })),
+      id, name,
+      colorGroups: groups.map(({ id, name, color }) => ({ id, name, color })),
     }));
     return put(`${group(id)}/color-configs`, { configs: items, activeConfigId }).then(configList);
   },
@@ -137,7 +136,7 @@ function fileUrl(ref, quality) {
 }
 
 export const media = {
-  QUALITIES: Object.keys(QUALITIES),
+  QUALITIES: QUALITY_LEVELS,
   url(ref, quality = 'original') {
     const hash = ref?.contentHash || ref?.hash;
     if (hash) return `/media/h/${encodeURIComponent(hash)}/${quality}`;

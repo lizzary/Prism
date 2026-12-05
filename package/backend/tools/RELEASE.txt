@@ -25,4 +25,4 @@ Binary distribution: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
 Build information and source: https://www.gyan.dev/ffmpeg/builds/
 FFmpeg source: https://git.ffmpeg.org/gitweb/ffmpeg.git/tag/n9.1
 The corresponding license texts are in dependence/licenses.
-The Microsoft Visual C++ x64 runtime is distributed app-locally.
+The required Microsoft Visual C++ x64 runtime DLLs are included in dependence/.

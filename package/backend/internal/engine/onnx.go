@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/hybridgroup/yzma/pkg/loader"
 	ort "github.com/yalue/onnxruntime_go"
 )
 
@@ -70,6 +71,15 @@ func probeONNX(dir string) (string, error) {
 			return "", fmt.Errorf("%w: ONNX Runtime already initialized from %s", ErrMissing, onnx.path)
 		}
 		return ONNXVersion, nil
+	}
+	if runtime.GOOS == "windows" {
+		// Open searches alongside onnxruntime.dll for its VC++ runtime. The ORT
+		// binding then takes its own LoadLibrary reference to this same DLL.
+		lib, err := loader.Open(path)
+		if err != nil {
+			return "", fmt.Errorf("%w: ONNX Runtime: %w", ErrMissing, err)
+		}
+		defer lib.Close()
 	}
 	ort.SetSharedLibraryPath(path)
 	if err := ort.InitializeEnvironment(); err != nil {

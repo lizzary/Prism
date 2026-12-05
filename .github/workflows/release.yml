@@ -58,10 +58,11 @@ jobs:
           if (!$vs) { throw 'Visual C++ redistributable not found' }
           $redist = (Get-Content -Raw "$vs/VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").Trim()
           $crt = Get-Item "$vs/VC/Redist/MSVC/$redist/x64/Microsoft.VC*.CRT"
-          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            Get-Item -LiteralPath (Join-Path $crt.FullName $name) | Out-Null
+          $dependence = New-Item -ItemType Directory -Path "$common/dependence"
+          # Imported by the pinned ONNX Runtime and llama.cpp binaries in both packages.
+          foreach ($name in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item -LiteralPath (Join-Path $crt.FullName $name) -Destination $dependence.FullName
           }
-          Copy-Item "$($crt.FullName)/*.dll" -Destination $common
 
       - name: Package CPU and CUDA distributions
         run: |

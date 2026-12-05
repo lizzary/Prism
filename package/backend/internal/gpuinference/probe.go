@@ -34,17 +34,31 @@ type Rejected struct {
 	Detail  string `json:"detail"`
 }
 
+// Environment is what the check found of NVIDIA's software, so that a check
+// stopped by one missing part can still say how the others stand. Driver is
+// the CUDA version the driver supports ("12.8"); CUDA lists the CUDA majors
+// whose libraries are on the search path (looked for, not loaded); CuDNN is
+// the CUDA major cuDNN 9 was built for, 0 when cuDNN 9 was not found.
+type Environment struct {
+	Driver string `json:"driver"`
+	CUDA   []int  `json:"cuda"`
+	CuDNN  int    `json:"cudnn"`
+}
+
 // Report is a completed check. When no device is usable, Problem names the
 // reason: platform, driver, devices, driverOld, cuda, cudaOld, cudnn, toolkit,
 // compute or device. Detail keeps the native diagnostic for troubleshooting.
 type Report struct {
-	Devices  []Device   `json:"devices"`
-	Rejected []Rejected `json:"rejected"`
-	Problem  string     `json:"problem,omitempty"`
-	Detail   string     `json:"detail,omitempty"`
+	Devices     []Device    `json:"devices"`
+	Rejected    []Rejected  `json:"rejected"`
+	Problem     string      `json:"problem,omitempty"`
+	Detail      string      `json:"detail,omitempty"`
+	Environment Environment `json:"environment"`
 }
 
-func emptyReport() Report { return Report{Devices: []Device{}, Rejected: []Rejected{}} }
+func emptyReport() Report {
+	return Report{Devices: []Device{}, Rejected: []Rejected{}, Environment: Environment{CUDA: []int{}}}
+}
 
 // commonProblem names why every device was rejected: their shared problem, or
 // "device" when the devices failed for different reasons.
@@ -96,6 +110,9 @@ func Probe(ctx context.Context) (Report, error) {
 	}
 	if report.Rejected == nil {
 		report.Rejected = []Rejected{}
+	}
+	if report.Environment.CUDA == nil {
+		report.Environment.CUDA = []int{}
 	}
 	if len(report.Devices) == 0 && report.Problem == "" {
 		report.Problem = commonProblem(report.Rejected)

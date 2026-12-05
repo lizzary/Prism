@@ -11,16 +11,20 @@ import { failedStep, gpuSetup, gpuTasks, preferredDevice } from '../domain/gpu.j
  *   rejected: [{ ordinal, name, compute, memory, problem, detail }]               (found, but can't run the models)
  *   problem, detail                       why no card can be used: platform | driver | devices | driverOld | cuda |
  *                                         cudaOld | cudnn | toolkit | compute | device ('' when one can)
+ *   environment: { driver, cuda, cudnn }  what the check found of NVIDIA's software: the CUDA version the driver
+ *                                         supports, the CUDA majors installed, the CUDA major cuDNN 9 is built for
  *   installed, deviceId, installation: { deviceId, name, cuda, runtime, bytes } | null, taskId }
  * Checking, installing, downloading again and removing are tasks (gpu-check, gpu-install, gpu-redownload,
  * gpu-remove); their progress is in the task list, in bytes.
  */
+const NO_ENVIRONMENT = { driver: '', cuda: [], cudnn: 0 };
 const INITIAL = {
   known: false, checked: false, checkedAt: null, available: false, devices: [], rejected: [], problem: '', detail: '',
-  installed: false, deviceId: '', installation: null, taskId: '',
+  environment: NO_ENVIRONMENT, installed: false, deviceId: '', installation: null, taskId: '',
 };
 const status = liveStore('gpuInference', '/api/gpu-inference', INITIAL, (value) => ({
-  ...INITIAL, ...value, devices: value.devices ?? [], rejected: value.rejected ?? [], known: true,
+  ...INITIAL, ...value, devices: value.devices ?? [], rejected: value.rejected ?? [],
+  environment: { ...NO_ENVIRONMENT, ...value.environment, cuda: value.environment?.cuda ?? [] }, known: true,
 }));
 
 // The GPU tasks of the task list. Other tasks report progress often; keep the same object while these don't change.

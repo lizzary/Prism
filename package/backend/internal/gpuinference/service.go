@@ -29,8 +29,9 @@ type Option struct {
 }
 
 // Status is shared by GET /api/gpu-inference, the gpuInference live topic and
-// the result of every GPU task. Problem and Detail explain a check that found
-// no usable device (see Report); Installation describes the installed runtime.
+// the result of every GPU task. Problem, Detail and Environment explain a
+// check that found no usable device (see Report); Installation describes the
+// installed runtime.
 type Status struct {
 	Checked      bool          `json:"checked"`
 	CheckedAt    *time.Time    `json:"checkedAt"`
@@ -39,6 +40,7 @@ type Status struct {
 	Rejected     []Rejected    `json:"rejected"`
 	Problem      string        `json:"problem"`
 	Detail       string        `json:"detail"`
+	Environment  Environment   `json:"environment"`
 	Installed    bool          `json:"installed"`
 	DeviceID     string        `json:"deviceId"`
 	Installation *Installation `json:"installation"`
@@ -100,8 +102,9 @@ func (s *Service) statusLocked() Status {
 		Checked: s.checked, Available: len(s.report.Devices) > 0,
 		Devices: make([]Option, 0, len(s.report.Devices)), Rejected: slices.Clone(s.report.Rejected),
 		Problem: s.report.Problem, Detail: s.report.Detail, TaskID: s.activeIDLocked(),
-		Installation: installed(s.dir),
+		Environment: s.report.Environment, Installation: installed(s.dir),
 	}
+	st.Environment.CUDA = append([]int{}, s.report.Environment.CUDA...)
 	if st.Rejected == nil {
 		st.Rejected = []Rejected{}
 	}

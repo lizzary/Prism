@@ -96,7 +96,9 @@ function Bench({ setup, on, nudge }) {
           </div>
         </div>
       )}
-      {hero && <Hero key={phase === 'checking' ? 'idle' : phase} setup={setup} primary={primary} />}
+      {hero && (setup.software
+        ? <Unavailable setup={setup} primary={primary} />
+        : <Hero key={phase === 'checking' ? 'idle' : phase} setup={setup} primary={primary} />)}
       {!hero && phase !== 'unknown' && <Cards setup={setup} on={on} primary={primary} onConfirm={setConfirm} />}
       <Confirm confirm={confirm} status={status} onClose={() => setConfirm(null)} />
       <span className="sr-only" aria-live="polite">
@@ -151,30 +153,23 @@ function useStarters() {
   };
 }
 
-// ------------------------------------------------------------------ one statement: nothing set up, checking, unavailable
+// ------------------------------------------------------------------ one statement: nothing set up, checking, no card found
 function Hero({ setup, primary }) {
   const t = useT();
-  const fmt = useFormat();
   const go = useStarters();
   const { phase, status, task } = setup;
   if (phase === 'unavailable') {
-    const problem = status.problem || 'device';
     return (
       <div className={s.panel}>
         <div className={s.hero}>
           <CardGlyph state="off" size={56} />
           <span className={s.heroText}>
             <span className={s.heroTitle}>{t('gpu.unavailable')}</span>
-            <span className={s.reason} title={status.detail || undefined}>{t(`gpu.problems.${problem}`, { count: Math.max(1, status.rejected.length) })}</span>
+            <span className={s.reason} title={status.detail || undefined}>{t(`gpu.problems.${status.problem || 'device'}`, { count: 1 })}</span>
             <span className={s.heroSub}>{t('gpu.cpu')}</span>
           </span>
           <Button ref={primary} size="sm" icon="refresh" loading={go.busy === 'check'} onClick={go.check}>{t('gpu.checkAgain')}</Button>
         </div>
-        {status.rejected.length > 0 && (
-          <ul className={s.rows} data-found="">
-            {status.rejected.map((d, i) => <Rejected key={d.ordinal} d={d} i={i} fmt={fmt} own={PER_CARD.has(d.problem) && d.problem !== problem} />)}
-          </ul>
-        )}
       </div>
     );
   }
@@ -193,6 +188,107 @@ function Hero({ setup, primary }) {
       </div>
     </div>
   );
+}
+
+// ------------------------------------------------------------------ cards found, none usable: why, and what to do
+const MARK = { ok: 'check', old: 'chevron-up' };
+
+/**
+ * NVIDIA cards were found, but none can run the models. When the computer's NVIDIA software is the reason, the cards
+ * are shown as found (nothing is wrong with them) and the software the models need is listed part by part — driver,
+ * CUDA, cuDNN 9, in the order they are installed — with what to install or update. When the cards are the reason, they
+ * say why, and the same list shows the software in place.
+ */
+function Unavailable({ setup, primary }) {
+  const t = useT();
+  const fmt = useFormat();
+  const go = useStarters();
+  const { status, software, phase, task } = setup;
+  // checked again: the cards stay and are scanned; the list waits for the new result
+  const checking = phase === 'checking';
+  const card = software.cause === 'card';
+  const many = status.rejected.length > 1 ? 'many' : 'one';
+  const firstGap = software.parts.findIndex((p) => p.state !== 'ok');
+  return (
+    <div className={`${s.panel} ${s.found}`} data-checking={checking || undefined}>
+      <header className={s.listHead}>
+        <span className={s.listTitle}>{t('gpu.cards')}</span>
+        <span className={s.checked} key={checking ? 'now' : status.checkedAt}>
+          {checking ? t('gpu.checking') : status.checkedAt ? t('gpu.checked', { when: fmt.relative(status.checkedAt) }) : ''}
+        </span>
+        {checking && <IconButton icon="close" size="sm" label={t('gpu.stopCheck')} onClick={() => go.cancel(task.id)} />}
+      </header>
+      <div className={s.split}>
+        <ul className={s.rows}>
+          {status.rejected.map((d, i) => (card
+            ? <Rejected key={d.ordinal} d={d} i={i} fmt={fmt} own />
+            : (
+              <li key={d.ordinal} className={s.row} style={{ '--i': i }} title={d.compute ? t('gpu.compute', { v: d.compute }) : undefined}>
+                <CardGlyph state={checking ? 'scan' : 'ready'} size={44} />
+                <span className={s.text}>
+                  <span className={s.name}>{d.name || t('gpu.cardN', { n: d.ordinal + 1 })}</span>
+                  <span className={`${s.meta} num`}>{memory(d.memory, fmt) ?? ' '}</span>
+                </span>
+                <span className={s.pill} data-found=""><Icon name="check" size={12} stroke={2.2} />{t('gpu.found')}</span>
+              </li>
+            )))}
+        </ul>
+        <section className={s.needs} aria-label={t('gpu.needs.title')}>
+          <p className={s.lead}>{t(`gpu.needs.lead.${software.cause}.${many}`)}</p>
+          <ol className={s.parts}>
+            {software.parts.map((p, i) => (
+              <li key={p.id} className={s.part} data-state={p.state} data-first={i === firstGap || undefined}
+                data-past={(firstGap >= 0 && i > firstGap) || undefined} style={{ '--i': i }}>
+                <span className={s.mark} aria-hidden="true"><Icon name={MARK[p.state] ?? 'close'} size={11} stroke={2.4} /></span>
+                <span className={s.partName}>{partName(t, p)}</span>
+                <span className={s.partState}>{partState(t, p)}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+      <footer className={s.foot}>
+        <span className={s.fix}>
+          {!card && <span className={s.fixText}>{fixSentence(t, software.parts)}</span>}
+          <span className={s.cpu}>{t(card ? 'gpu.cpu' : 'gpu.until')}</span>
+        </span>
+        <Button ref={primary} size="sm" icon="refresh" loading={go.busy === 'check' || checking} onClick={go.check}>{t('gpu.checkAgain')}</Button>
+      </footer>
+    </div>
+  );
+}
+
+const partName = (t, p) => (p.id === 'cuda' && p.version ? t('gpu.parts.cudaV', { v: p.version }) : t(`gpu.parts.${p.id}`));
+
+function partState(t, p) {
+  if (p.id === 'driver' && p.state === 'ok') return p.version ? t('gpu.partStates.supports', { v: p.version }) : t('gpu.partStates.ok');
+  if (p.id === 'driver' && p.state === 'old') return t('gpu.partStates.driverOld', { v: p.version ?? '?' });
+  if (p.id === 'cudnn' && p.state === 'ok' && p.version) return t('gpu.partStates.forCuda', { v: p.version });
+  if (p.state === 'unsupported') return t('gpu.partStates.unsupported', { v: p.version ?? '?' });
+  if (p.id === 'cuda' && p.state === 'old') return t('gpu.partStates.cudaOld');
+  return t(`gpu.partStates.${p.state}`);
+}
+
+/** What to install or update, said once: "Install CUDA and cuDNN 9, then check again." */
+function fixSentence(t, parts) {
+  const groups = { update: [], install: [], reinstall: [] };
+  const cuda = parts.find((p) => p.id === 'cuda');
+  for (const p of parts) {
+    if (p.state === 'ok') continue;
+    if (p.id === 'driver') groups.update.push(t('gpu.fix.driver'));
+    else if (p.id === 'cuda' && p.state === 'old') groups.update.push(t('gpu.fix.cudaOld'));
+    else if (p.id === 'cuda') groups.install.push(p.version ? t('gpu.fix.cudaV', { v: p.version }) : t('gpu.fix.cuda'));
+    else if (p.state === 'unsupported') groups.install.push(t('gpu.fix.cudnnAny'));
+    else {
+      // cuDNN goes with one CUDA: the one it was built for, else the single CUDA installed
+      const v = p.version ?? (cuda.state === 'ok' && /^\d+$/.test(String(cuda.version)) ? cuda.version : null);
+      groups[p.state === 'incomplete' ? 'reinstall' : 'install'].push(v ? t('gpu.fix.cudnnFor', { v }) : t('gpu.fix.cudnn'));
+    }
+  }
+  const what = Object.entries(groups).filter(([, list]) => list.length)
+    .map(([verb, list]) => t(`gpu.fix.${verb}`, { list: list.join(t('gpu.fix.and')) })).join(t('gpu.fix.also'));
+  const sentence = t('gpu.fix.sentence', { what });
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
 
 /** A card the check found but the models can't run on; `own` says why when the reason is the card's own. */

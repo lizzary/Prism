@@ -28,6 +28,42 @@ export function failedStep(task) {
   return task.stage === 'downloading' || task.stage === 'verifying' ? task.stage : 'preparing';
 }
 
+// Why no card can run the models: the computer's NVIDIA software (the cards themselves are fine), or the cards.
+const SOFTWARE = new Set(['driverOld', 'cuda', 'cudaOld', 'cudnn', 'toolkit']);
+const CARD = new Set(['compute', 'device']);
+const SUPPORTED = new Set([12, 13]);
+
+/**
+ * What the models need of NVIDIA's software, part by part, for a check that found NVIDIA cards none of which can be
+ * used (null for any other outcome). The check stops at the first missing part; what it found of the others (the
+ * driver's CUDA version, the CUDA libraries present, the CUDA cuDNN was built for) fills in the rest.
+ * → { cause: 'software' | 'card', parts: [{ id: 'driver' | 'cuda' | 'cudnn', state, version }] }
+ *   state: ok · missing · old · incomplete (cuDNN with files missing) · unsupported (cuDNN built for another CUDA)
+ *   version: the driver's CUDA version · the CUDA major found or needed · the CUDA major cuDNN was built for
+ */
+export function nvidiaSoftware(status) {
+  const { problem } = status;
+  if (!SOFTWARE.has(problem) && !CARD.has(problem)) return null;
+  const env = status.environment ?? { driver: '', cuda: [], cudnn: 0 };
+  const target = SUPPORTED.has(env.cudnn) ? env.cudnn : null;    // the CUDA the found cuDNN goes with
+  const driver = { id: 'driver', state: problem === 'driverOld' ? 'old' : 'ok', version: env.driver || null };
+  const cudnn = {
+    id: 'cudnn', version: env.cudnn || null,
+    state: problem === 'toolkit' ? 'unsupported' : problem !== 'cudnn' ? 'ok' : env.cudnn ? 'incomplete' : 'missing',
+  };
+  // the check loads CUDA only after cuDNN (and the driver it needs): short of that, the libraries found tell
+  const reached = CARD.has(problem) || problem === 'cuda' || problem === 'cudaOld' || (problem === 'cudnn' && !!env.cudnn);
+  let cuda;
+  if (problem === 'cuda') cuda = { state: 'missing', version: target };
+  else if (problem === 'cudaOld') cuda = { state: 'old', version: target };
+  else if (reached) cuda = { state: 'ok', version: target };
+  else {
+    const found = (env.cuda ?? []).filter((major) => !target || major === target);
+    cuda = found.length ? { state: 'ok', version: found.join(' / ') } : { state: 'missing', version: target };
+  }
+  return { cause: CARD.has(problem) ? 'card' : 'software', parts: [driver, { id: 'cuda', ...cuda }, cudnn] };
+}
+
 /**
  * The setup's phase and what it needs to show.
  *   unknown     — the status has not arrived yet
@@ -38,8 +74,9 @@ export function failedStep(task) {
  *   installing  — downloading (or downloading again) and testing the runtime
  *   removing    — the runtime is being deleted
  *   ready       — a runtime is installed (status.installation)
- * `failure` is the last GPU task when it failed and nothing has started since; `broken` is GPU acceleration turned on
- * for this gallery while it can't run (no runtime, or the models in use report the GPU unavailable).
+ * `failure` is the last GPU task when it failed and nothing has started since; `software` explains an unavailable check
+ * that found NVIDIA cards (see nvidiaSoftware); `broken` is GPU acceleration turned on for this gallery while it can't
+ * run (no runtime, or the models in use report the GPU unavailable).
  */
 export function gpuSetup({ status, active, last, gpuOn, failing }) {
   const action = active ? actionOf(active) : null;
@@ -57,6 +94,9 @@ export function gpuSetup({ status, active, last, gpuOn, failing }) {
     : null;
   return {
     phase, action, task: active, failure,
+    // no card can run the models although NVIDIA cards were found: what of the software stands, and what is missing
+    // (kept while the cards are checked again, until the new result arrives)
+    software: phase === 'unavailable' || (phase === 'checking' && status.checked && !status.available) ? nvidiaSoftware(status) : null,
     broken: !!gpuOn && status.known && !active && (!status.installed || !!failing),
     // the switch can be turned on once a runtime is installed; turning it off is always possible
     canTurnOn: status.installed,

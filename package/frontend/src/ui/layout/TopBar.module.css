@@ -175,7 +175,8 @@
 
 @media (max-width: 1180px) {
   .crumbs { display: none; }
-  .action span { display: none; }
+  /* only the words go: the index's icon sits in a span of its own (with the star for waiting files) */
+  .actionLabel { display: none; }
   .action { width: 38px; padding: 0; justify-content: center; }
   .kbd { display: none; }
 }

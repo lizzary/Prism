@@ -77,8 +77,40 @@ func (e *probeError) Unwrap() error { return e.err }
 
 func classify(code string, err error) error { return &probeError{code, err} }
 
+// The CUDA math libraries the pinned ORT CUDA providers load, by CUDA major.
+// CUDA 12 also needs its runtime at 12.8 or later (checked in toolkit).
+var cudaLibraries = map[int][]string{
+	12: {"cublasLt64_12.dll", "cublas64_12.dll", "cufft64_11.dll"},
+	13: {"cublasLt64_13.dll", "cublas64_13.dll", "cufft64_12.dll"},
+}
+
+// surveyCUDA lists the CUDA majors whose libraries are all on the search path.
+// It only looks for the files, so a check that stops at a missing cuDNN can
+// still say whether CUDA is there.
+func surveyCUDA(dirs []string) []int {
+	found := []int{}
+	for _, major := range []int{12, 13} {
+		names := cudaLibraries[major]
+		if major == 12 {
+			names = append([]string{"cudart64_12.dll"}, names...)
+		}
+		complete := true
+		for _, name := range names {
+			if _, err := findLibrary(name, dirs); err != nil {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			found = append(found, major)
+		}
+	}
+	return found
+}
+
 // The cuDNN 9 DLL has the same basename for CUDA 12 and 13. Ask the
 // actual library which toolkit it was compiled with before choosing ORT.
+// The CUDA major is returned as soon as cuDNN reports it, also with an error.
 func (p *probeLibraries) toolkit(driverVersion int32) (int, *windows.DLL, error) {
 	dnn, err := p.load("cudnn64_9.dll", p.dirs)
 	if err != nil {
@@ -90,35 +122,32 @@ func (p *probeLibraries) toolkit(driverVersion int32) (int, *windows.DLL, error)
 	}
 	builtWith, _, _ := version.Call()
 	cuda := int(builtWith) / 1000
-	var names []string
 	switch cuda {
 	case 12:
 		if driverVersion < 12000 {
-			return 0, nil, classify("driverOld", fmt.Errorf("CUDA 12 driver required (found %d)", driverVersion))
+			return cuda, nil, classify("driverOld", fmt.Errorf("CUDA 12 driver required (found %d)", driverVersion))
 		}
 		cudart, err := p.load("cudart64_12.dll", p.dirs)
 		if err != nil {
-			return 0, nil, classify("cuda", err)
+			return cuda, nil, classify("cuda", err)
 		}
 		var rt int32
 		if err = nativeCall(cudart, "cudaRuntimeGetVersion", uintptr(unsafe.Pointer(&rt))); err != nil {
-			return 0, nil, classify("cuda", err)
+			return cuda, nil, classify("cuda", err)
 		}
 		if rt < 12080 || rt >= 13000 {
-			return 0, nil, classify("cudaOld", fmt.Errorf("CUDA runtime 12.8 or later 12.x required (found %d)", rt))
+			return cuda, nil, classify("cudaOld", fmt.Errorf("CUDA runtime 12.8 or later 12.x required (found %d)", rt))
 		}
-		names = []string{"cublasLt64_12.dll", "cublas64_12.dll", "cufft64_11.dll"}
 	case 13:
 		if driverVersion < 13000 {
-			return 0, nil, classify("driverOld", fmt.Errorf("CUDA 13 driver required (found %d)", driverVersion))
+			return cuda, nil, classify("driverOld", fmt.Errorf("CUDA 13 driver required (found %d)", driverVersion))
 		}
-		names = []string{"cublasLt64_13.dll", "cublas64_13.dll", "cufft64_12.dll"}
 	default:
-		return 0, nil, classify("toolkit", fmt.Errorf("unsupported cuDNN toolkit version %d", builtWith))
+		return cuda, nil, classify("toolkit", fmt.Errorf("unsupported cuDNN toolkit version %d", builtWith))
 	}
-	for _, name := range names {
+	for _, name := range cudaLibraries[cuda] {
 		if _, err := p.load(name, p.dirs); err != nil {
-			return 0, nil, classify("cuda", err)
+			return cuda, nil, classify("cuda", err)
 		}
 	}
 	// cuDNN loads these DLLs on demand. Its small entry-point DLL alone
@@ -127,7 +156,7 @@ func (p *probeLibraries) toolkit(driverVersion int32) (int, *windows.DLL, error)
 		"cudnn_heuristic64_9.dll", "cudnn_engines_precompiled64_9.dll",
 		"cudnn_engines_runtime_compiled64_9.dll", "cudnn_cnn64_9.dll"} {
 		if _, err := p.load(name, p.dirs); err != nil {
-			return 0, nil, classify("cudnn", err)
+			return cuda, nil, classify("cudnn", err)
 		}
 	}
 	return cuda, dnn, nil
@@ -245,6 +274,8 @@ func ProbeLocal(ctx context.Context) (Report, error) {
 	if err = nativeCall(driver, "cuDriverGetVersion", uintptr(unsafe.Pointer(&driverVersion))); err != nil {
 		return unusable("driver", err)
 	}
+	report.Environment.Driver = fmt.Sprintf("%d.%d", driverVersion/1000, driverVersion%1000/10)
+	report.Environment.CUDA = surveyCUDA(p.dirs)
 	var failures []error
 	reject := func(d Device, code string, err error) {
 		report.Rejected = append(report.Rejected, Rejected{
@@ -265,6 +296,7 @@ func ProbeLocal(ctx context.Context) (Report, error) {
 		found = append(found, d)
 	}
 	cuda, dnn, err := p.toolkit(driverVersion)
+	report.Environment.CuDNN = cuda
 	if err != nil {
 		code := "cudnn"
 		var classified *probeError

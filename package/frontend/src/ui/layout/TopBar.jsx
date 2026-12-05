@@ -84,16 +84,16 @@ export function TopBar({ route }) {
         </button>
 
         <div className={s.right}>
-          <button type="button" className={s.action} data-overlay="tags" onClick={() => open('tags')}>
-            <Icon name="tags" size={18} /><span>{t('bar.tags')}</span>
+          <button type="button" className={s.action} aria-label={t('bar.tags')} data-overlay="tags" onClick={() => open('tags')}>
+            <Icon name="tags" size={18} /><span className={s.actionLabel}>{t('bar.tags')}</span>
           </button>
-          <button type="button" className={s.action} data-overlay="export" onClick={() => open('export', scope)}>
-            <Icon name="export" size={18} /><span>{t('bar.export')}</span>
+          <button type="button" className={s.action} aria-label={t('bar.export')} data-overlay="export" onClick={() => open('export', scope)}>
+            <Icon name="export" size={18} /><span className={s.actionLabel}>{t('bar.export')}</span>
           </button>
           <IndexButton art={art} groupId={meta.scope === 'group' ? meta.groupId : null} />
           <Tooltip label={t('bar.statsTip')} delay={500}>
-            <button type="button" className={`${s.action} ${s.statsAction}`} data-overlay="stats" onClick={() => open('stats', { groupId: meta.scope === 'group' ? meta.groupId : null })}>
-              <Icon name="stats" size={18} /><span>{t('bar.stats')}</span>
+            <button type="button" className={`${s.action} ${s.statsAction}`} aria-label={t('bar.stats')} data-overlay="stats" onClick={() => open('stats', { groupId: meta.scope === 'group' ? meta.groupId : null })}>
+              <Icon name="stats" size={18} /><span className={s.actionLabel}>{t('bar.stats')}</span>
             </button>
           </Tooltip>
           <span className={s.divider} />
@@ -121,12 +121,12 @@ function IndexButton({ art, groupId }) {
   return (
     <>
       <Tooltip label={waiting ? t('bar.indexWaiting', { n: fmt.number(waiting), count: waiting }) : t('bar.indexTip')} delay={500}>
-        <button ref={ref} type="button" className={`${s.action} ${s.indexAction}`} data-overlay="index" data-busy={busy || undefined} onClick={() => open('index', { groupId })}>
+        <button ref={ref} type="button" className={`${s.action} ${s.indexAction}`} aria-label={t('bar.index')} data-overlay="index" data-busy={busy || undefined} onClick={() => open('index', { groupId })}>
           <span className={s.indexIcon}>
             <Icon name="reindex" size={18} />
             {waiting > 0 && <i className={`${s.indexDot} ${art ? s.indexDotArt : ''}`} />}
           </span>
-          <span>{t('bar.index')}</span>
+          <span className={s.actionLabel}>{t('bar.index')}</span>
         </button>
       </Tooltip>
       <IndexReminder anchor={ref} />

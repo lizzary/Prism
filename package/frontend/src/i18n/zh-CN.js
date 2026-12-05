@@ -128,6 +128,30 @@ export default {
       device: '显卡无法使用',
     },
     cardProblems: { compute: '型号过旧，无法用于 GPU 加速', device: '无法使用' },
+    found: '已检测到', until: '在此之前，模型将在 CPU 上运行。',
+    needs: {
+      title: '模型需要的软件',
+      lead: {
+        software: {
+          one: '已检测到显卡。要在显卡上运行模型，Prism 还需要以下 NVIDIA 软件：',
+          many: '已检测到这些显卡。要在显卡上运行模型，Prism 还需要以下 NVIDIA 软件：',
+        },
+        card: {
+          one: 'NVIDIA 软件已就绪，但这张显卡无法运行模型。',
+          many: 'NVIDIA 软件已就绪，但这些显卡都无法运行模型。',
+        },
+      },
+    },
+    parts: { driver: 'NVIDIA 驱动', cuda: 'CUDA', cudaV: 'CUDA {v}', cudnn: 'cuDNN 9' },
+    partStates: {
+      ok: '已安装', supports: '支持 CUDA {v}', forCuda: '适用于 CUDA {v}', missing: '未安装', incomplete: '缺少部分文件',
+      unsupported: '为 CUDA {v} 构建，不受支持', driverOld: '版本过旧（支持 CUDA {v}）', cudaOld: '低于 12.8',
+    },
+    fix: {
+      sentence: '请{what}，然后重新检查。', update: '更新 {list}', install: '安装 {list}', reinstall: '重新安装 {list}', and: ' 和 ', also: '，',
+      driver: 'NVIDIA 驱动', cuda: 'CUDA', cudaV: 'CUDA {v}', cudaOld: 'CUDA 到 12.8 或更高版本', cudnn: 'cuDNN 9',
+      cudnnFor: 'CUDA {v} 版的 cuDNN 9', cudnnAny: 'CUDA 12 或 13 版的 cuDNN 9',
+    },
     runtime: 'ONNX Runtime GPU {v}', downloadSize: '需下载 {size}', onDisk: '占用 {size}',
     downloadOn: '下载并开启', download: '下载',
     installing: '正在设置 GPU 加速', bytes: '{done} / {total}',

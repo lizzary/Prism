@@ -128,6 +128,30 @@ export default {
       device: { one: 'The graphics card couldn’t be used', other: 'The graphics cards couldn’t be used' },
     },
     cardProblems: { compute: 'Too old for GPU acceleration', device: 'Couldn’t be used' },
+    found: 'Detected', until: 'Until then, the models run on the CPU.',
+    needs: {
+      title: 'What the models need',
+      lead: {
+        software: {
+          one: 'Your graphics card was detected. To run the models on it, Prism also needs this NVIDIA software:',
+          many: 'Your graphics cards were detected. To run the models on them, Prism also needs this NVIDIA software:',
+        },
+        card: {
+          one: 'The NVIDIA software is in place, but this graphics card can’t run the models.',
+          many: 'The NVIDIA software is in place, but none of these graphics cards can run the models.',
+        },
+      },
+    },
+    parts: { driver: 'NVIDIA driver', cuda: 'CUDA', cudaV: 'CUDA {v}', cudnn: 'cuDNN 9' },
+    partStates: {
+      ok: 'Installed', supports: 'Supports CUDA {v}', forCuda: 'For CUDA {v}', missing: 'Not installed', incomplete: 'Some files are missing',
+      unsupported: 'Built for CUDA {v}, not supported', driverOld: 'Too old (supports CUDA {v})', cudaOld: 'Older than 12.8',
+    },
+    fix: {
+      sentence: '{what}, then check again.', update: 'update {list}', install: 'install {list}', reinstall: 'reinstall {list}', and: ' and ', also: ', ',
+      driver: 'the NVIDIA driver', cuda: 'CUDA', cudaV: 'CUDA {v}', cudaOld: 'CUDA to 12.8 or later', cudnn: 'cuDNN 9',
+      cudnnFor: 'cuDNN 9 for CUDA {v}', cudnnAny: 'cuDNN 9 for CUDA 12 or 13',
+    },
     runtime: 'ONNX Runtime GPU {v}', downloadSize: '{size} to download', onDisk: '{size} on disk',
     downloadOn: 'Download and turn on', download: 'Download',
     installing: 'Setting up GPU acceleration', bytes: '{done} of {total}',
@@ -207,7 +231,7 @@ export default {
     selected: { one: '{n} selected', other: '{n} selected' }, selectShown: { one: 'Select the {n} shown', other: 'Select all {n} shown' },
     clear: 'Clear selection', indexSelected: { one: 'Index {n} file…', other: 'Index {n} files…' },
     emptyTitle: 'No files yet', emptyBody: 'Files appear here once they’re added to a group.',
-    upload: { title: 'Index files as they’re uploaded', build: 'Build', noModel: 'no model yet' },
+    upload: { title: 'Index files as they’re uploaded', build: 'Build', noModel: 'no model' },
     auto: {
       title: 'Automatic indexing', paused: 'Paused', when: 'When', then: 'Then',
       backlog: { before: '', after: 'or more files are waiting', now: { one: '{n} waiting now', other: '{n} waiting now' } },

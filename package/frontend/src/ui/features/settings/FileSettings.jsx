@@ -1,9 +1,10 @@
 // Files: what happens when a name is already taken, and how downloaded files are named.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useState } from 'react';
 import { exportActions, mediaUrl, settingsActions, useKeyCatalog, useNamePreview, useSettings } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Segmented } from '../../components/controls.jsx';
+import { toast } from '../../components/feedback.jsx';
 import { TemplateInput } from '../export/TemplateInput.jsx';
 import { Block } from './Block.jsx';
 import s from './SettingsDialog.module.css';
@@ -53,18 +54,20 @@ function DownloadName() {
   const t = useT();
   const settings = useSettings();
   const { data: catalog } = useKeyCatalog();
-  const [tpl, setTpl] = useState(settings.downloadName);
-  const errors = useMemo(() => exportActions.validate(tpl), [tpl]);
+  const [draft, setDraft] = useState(null);
+  const tpl = draft ?? settings.downloadName;
+  const errors = exportActions.validate(tpl);
   const original = tpl.length === 1 && tpl[0].type === 'key' && tpl[0].id === 'file.name';
-  useEffect(() => {
-    if (errors.length || JSON.stringify(tpl) === JSON.stringify(settings.downloadName)) return undefined;
-    const id = setTimeout(() => settingsActions.update({ downloadName: tpl }), 500);
-    return () => clearTimeout(id);
-  }, [tpl, errors.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  // while the pattern is broken, the examples stay as they last were (dimmed)
-  const lastValid = useRef(tpl);
-  if (!errors.length) lastValid.current = tpl;
-  const { data: preview } = useNamePreview(lastValid.current);
+  const setTpl = next => {
+    if (exportActions.validate(next).length) { setDraft(next); return; }
+    setDraft(null);
+    // The settings store queues valid edits immediately, including the final
+    // keystroke before the user leaves this section.
+    settingsActions.update({ downloadName: next }).then(result => {
+      if (!result.ok) toast(result.message ?? t(`tasks.errors.${result.error}`), { tone: 'warn' });
+    });
+  };
+  const { data: preview } = useNamePreview(settings.downloadName);
   return (
     <Block icon="rename" title={t('settings.downloadName')}
       control={!original && (

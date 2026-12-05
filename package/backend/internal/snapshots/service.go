@@ -19,6 +19,7 @@ var (
 	ErrNothing = errors.New("nothing")
 	ErrGroups  = errors.New("groups")
 	ErrHead    = errors.New("head")
+	ErrLast    = errors.New("last snapshot requires confirmation")
 )
 
 type Service struct {
@@ -235,7 +236,7 @@ func (s *Service) Changes(ctx context.Context, id string) (obj, error) {
 	})
 	return out, err
 }
-func (s *Service) Hide(ctx context.Context, id string) (bool, error) {
+func (s *Service) Hide(ctx context.Context, id string, allowClear bool) (bool, error) {
 	if previous, err := finishCleanup(ctx, s.session); err != nil || previous == id && previous != "" {
 		return previous == id, err
 	}
@@ -257,6 +258,9 @@ func (s *Service) Hide(ctx context.Context, id string) (bool, error) {
 			return err
 		}
 		if visible == 1 {
+			if !allowClear {
+				return ErrLast
+			}
 			clear = true
 			for _, q := range []string{"DELETE FROM snapshots", "DELETE FROM snapshot_baseline", "DELETE FROM library_state WHERE key='snapshot.head'"} {
 				if _, err := tx.ExecContext(ctx, q); err != nil {

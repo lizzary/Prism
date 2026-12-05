@@ -103,6 +103,7 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 		a.models.SetGPUName(name)
 		a.update(func(s *tui.Snapshot) { s.GPU.Name = name })
 	}()
+	a.bus.Publish("snapshotLoading", false)
 	sub := a.bus.Subscribe()
 	defer sub.Close()
 	go func() {

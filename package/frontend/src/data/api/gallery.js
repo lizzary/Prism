@@ -12,7 +12,7 @@ const put = (path, body) => request(path, { method: 'PUT', body });
 
 // Preferences replace whole documents. Preserve the order of rapid saves, including saves across a page remount.
 const saving = new Map();
-function saveDocument(path, body) {
+export function saveDocument(path, body) {
   const generation = events.generation();
   const write = () => generation === events.generation() ? put(path, body) : undefined;
   const previous = saving.get(path);
@@ -21,6 +21,14 @@ function saveDocument(path, body) {
   const clear = () => { if (saving.get(path) === next) saving.delete(path); };
   next.then(clear, clear);
   return next;
+}
+
+export async function readDocument(path) {
+  // A sheet can reopen before its optimistic save has reached the server.
+  const generation = events.generation();
+  await saving.get(path)?.catch(() => {});
+  if (generation !== events.generation()) throw new DOMException('Gallery changed', 'AbortError');
+  return request(path);
 }
 
 function card({ palette, ...data }) {

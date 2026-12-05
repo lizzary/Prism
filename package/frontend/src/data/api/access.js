@@ -245,6 +245,7 @@ const keysPath = '/api/mcp/keys';
 async function keyChange(path, method, body) {
   try {
     const result = await request(path, { method, body });
+    if (!events.connected()) invalidate('mcp');
     return method === 'PATCH' ? { ok: true, key: result } : { ok: true, ...result };
   } catch (err) { return failed(err); }
 }

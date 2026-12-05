@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"prism/internal/engine"
 	"prism/internal/events"
 	"prism/internal/tasks"
 )
@@ -214,6 +215,35 @@ func (d *fixtureDriver) Images(_ context.Context, p [][]float32) ([]Result, erro
 }
 func (*fixtureDriver) Text(context.Context, string) ([]float32, error) { return []float32{1}, nil }
 func (d *fixtureDriver) Close() error                                  { close(d.closed); return nil }
+
+func TestModelListTracksGPUProviderFailureAndRecovery(t *testing.T) {
+	spec := sampleSpec("s", "embedding", "1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "1") }))
+	defer server.Close()
+	s := harness(t, []Spec{spec}, map[string]string{"s": server.URL}, nil)
+	if task := downloadTask(t, s, "s", false); task.State != "done" {
+		t.Fatal(task)
+	}
+	s.SetGPUName("Display adapter")
+	s.SetSelection("", "s")
+	s.open = func(Spec, string, string, bool, int) (inferenceDriver, error) { return nil, engine.ErrGPUUnavailable }
+	work := func(*Session) error { return nil }
+	if err := s.WithModel(t.Context(), "s", true, work); !errors.Is(err, engine.ErrGPUUnavailable) {
+		t.Fatal(err)
+	}
+	if m := s.List().List[0]; !m.InUse || m.State != "ready" || m.Reason != "gpuUnavailable" {
+		t.Fatal(m)
+	}
+	s.open = func(Spec, string, string, bool, int) (inferenceDriver, error) {
+		return &fixtureDriver{closed: make(chan struct{})}, nil
+	}
+	if err := s.WithModel(t.Context(), "s", true, work); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.List().List[0]; m.Reason != "" {
+		t.Fatal(m)
+	}
+}
 
 func TestConcurrentInferenceAndIdleUnload(t *testing.T) {
 	spec := sampleSpec("s", "embedding", "1")

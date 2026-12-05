@@ -129,10 +129,10 @@ func TestSelectiveSnapshotAndHistoryLifecycle(t *testing.T) {
 	if _, err = repo.Reference("refs/prism/snapshots/s_orphan", false); !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		t.Fatal(err)
 	}
-	if _, err = svc.Hide(ctx, secondID); !errors.Is(err, ErrHead) {
+	if _, err = svc.Hide(ctx, secondID, false); !errors.Is(err, ErrHead) {
 		t.Fatal(err)
 	}
-	if clear, err := svc.Hide(ctx, firstID); clear || err != nil {
+	if clear, err := svc.Hide(ctx, firstID, false); clear || err != nil {
 		t.Fatal(clear, err)
 	}
 	if err = svc.Unhide(ctx, firstID); err != nil {
@@ -142,10 +142,13 @@ func TestSelectiveSnapshotAndHistoryLifecycle(t *testing.T) {
 	if err != nil || !strings.Contains(strings.TrimSpace(toJSON(t, details)), hash) {
 		t.Fatal(details, err)
 	}
-	if _, err = svc.Hide(ctx, firstID); err != nil {
+	if _, err = svc.Hide(ctx, firstID, false); err != nil {
 		t.Fatal(err)
 	}
-	if clear, err := svc.Hide(ctx, secondID); !clear || err != nil {
+	if clear, err := svc.Hide(ctx, secondID, false); clear || !errors.Is(err, ErrLast) {
+		t.Fatalf("unconfirmed history deletion: cleared=%v err=%v", clear, err)
+	}
+	if clear, err := svc.Hide(ctx, secondID, true); !clear || err != nil {
 		t.Fatal(clear, err)
 	}
 	if _, err = os.Stat(svc.repoDir()); !errors.Is(err, os.ErrNotExist) {

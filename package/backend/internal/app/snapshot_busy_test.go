@@ -96,7 +96,55 @@ func TestSnapshotLoadSaveFirstAndBusyHTTP(t *testing.T) {
 	if len(get().Snapshots) != 1 {
 		t.Fatal("saved changes before validating the target")
 	}
-	c.request("POST", api+"/"+base+"/load", map[string]bool{"saveFirst": true}, 204, nil)
+	// A tab opened while a load waits for readers must see the busy state too.
+	sub := c.app.bus.Subscribe()
+	defer sub.Close()
+	waitLoading := func(want bool) {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-sub.Ready():
+				for _, event := range sub.Drain() {
+					if event.Topic == "snapshotLoading" && event.Value == want {
+						return
+					}
+				}
+			case <-timer.C:
+				t.Fatalf("missing snapshotLoading=%v", want)
+			}
+		}
+	}
+	release, err := c.app.session.Shared(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	endRead := sync.OnceFunc(release)
+	defer endRead()
+	loaded := make(chan int, 1)
+	go func() {
+		resp := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", api+"/"+base+"/load", bytes.NewBufferString(`{"saveFirst":true}`))
+		req.Host = "localhost"
+		c.h.ServeHTTP(resp, req)
+		loaded <- resp.Code
+	}()
+	waitLoading(true)
+	late := c.app.bus.Subscribe()
+	seen := false
+	for _, event := range late.Drain() {
+		seen = seen || event.Topic == "snapshotLoading" && event.Value == true
+	}
+	late.Close()
+	if !seen {
+		t.Fatal("new subscriber missed the active load")
+	}
+	endRead()
+	if status := <-loaded; status != 204 {
+		t.Fatalf("load returned HTTP %d", status)
+	}
+	waitLoading(false)
 	var names []gallery.GroupLabel
 	c.request("GET", "/api/groups", nil, 200, &names)
 	if len(names) != 1 || names[0].ID != group.ID || names[0].Name != "Original" {

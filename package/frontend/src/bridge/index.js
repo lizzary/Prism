@@ -6,7 +6,8 @@ import { feedOf, refreshFeeds, useFeed, REFRESH_MS } from './feed.js';
 
 export { useDebounced, REFRESH_MS };
 export const startAccess = api.startAccess;
-export const useLibraryGeneration = () => useSyncExternalStore(api.events.subscribe, api.events.generation);
+export const libraryGeneration = api.events.generation;
+export const useLibraryGeneration = () => useSyncExternalStore(api.events.subscribe, libraryGeneration);
 export const useConnectionRevision = () => useSyncExternalStore(api.events.subscribe, api.events.connectionRevision);
 export const FILE_KINDS = api.FILE_KINDS;
 /** What a write elsewhere changed is on the group's page at once (instead of at its next look). */
@@ -232,9 +233,9 @@ const EMPTY_RESULT = { groups: [], colorGroups: [], files: [], total: 0, terms: 
 export function useSearch(text, domains, image) {
   const q = useDebounced(text.trim(), 160);
   const ready = !!q || !!(image && domains.similar);
-  const key = ready ? `search:${q}:${image ?? ''}:${JSON.stringify(domains)}` : null;
+  const key = ready ? `search:${JSON.stringify([q, domains, image])}` : null;
   const res = useQuery(key, () => api.search.query({ text: q, domains, image }), ['library']);
-  return { ...res, data: (ready && res.data) || EMPTY_RESULT, settled: ready ? { text: q, image } : null };
+  return { ...res, data: (ready && !res.error && res.data) || EMPTY_RESULT, settled: ready ? { text: q, image } : null };
 }
 export const useSearchCapabilities = () => useQuery(...Q.capabilities);
 export const searchActions = { queryImage: api.search.queryImage };
@@ -244,7 +245,13 @@ export const prefetchSearch = () => { prefetch(...Q.capabilities); prefetch(...Q
 // ------------------------------------------------------------------ tags
 export const useTagIndex = () => useQuery(...Q.tagIndex);
 export const prefetchTagIndex = () => prefetch(...Q.tagIndex);
-export const useTagSamples = (key) => useQuery(key ? `tag-samples:${key}` : null, () => api.tags.samples(key, 6), ['library']);
+export function useTagSamples(key) {
+  const result = useQuery(key ? `tag-samples:${key}` : null, async () => ({
+    key, files: await api.tags.samples(key, 6),
+  }), ['library']);
+  // The popover can move to another tag while the previous thumbnails are cached.
+  return { ...result, data: result.data?.key === key ? result.data?.files : undefined };
+}
 
 // ------------------------------------------------------------------ live stores
 const useLive = (store) => useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -399,6 +406,7 @@ export const prefetchMcp = () => { prefetch(...Q.mcpKeys); prefetch(...Q.groups)
 
 // ------------------------------------------------------------------ snapshots (data backup)
 export const useBackup = () => useQuery(...Q.backup);
+export const useRemoteSnapshotLoad = () => useLive(api.backup);
 export const useBackupChanges = (id) => useQuery(id ? `backup-changes:${id}` : null, () => api.backup.changes(id), ['snapshots', 'library']);
 export const prefetchBackup = () => { prefetch(...Q.backup); prefetch('backup-changes:working', () => api.backup.changes('working'), ['snapshots', 'library']); };
 export const backupActions = {
@@ -415,17 +423,17 @@ export const backupActions = {
 const exportScopeKey = (scope, groupId) => (scope === 'group' ? `group:${groupId}` : 'home');
 export function useExportOptions(scope, groupIds) {
   const ids = useDebounced(groupIds, 120);
-  return useQuery(`export-options:${scope}:${[...ids].sort().join(',')}`, () => api.exporter.options({ scope, groupIds: ids }), ['library']);
+  const key = scope ? `export-options:${scope}:${[...ids].sort().join(',')}` : null;
+  const query = useQuery(key, async () => ({ key, options: await api.exporter.options({ scope, groupIds: ids }) }), ['library']);
+  return { ...query, data: query.data?.options, current: query.data?.key === key && ids === groupIds && !query.error };
 }
 export function useExportPreview(config, maxPerDir) {
   const debounced = useDebounced(config, 160);
   const key = debounced ? `export-preview:${maxPerDir}:${JSON.stringify(debounced)}` : null;
-  return useQuery(key, () => api.exporter.preview(debounced, { maxPerDir }), ['library']);
+  const query = useQuery(key, async () => ({ key, plan: await api.exporter.preview(debounced, { maxPerDir }) }), ['library']);
+  const current = query.data?.key === key && debounced === config && !query.error;
+  return { ...query, data: query.data?.plan, current };
 }
-export const useLastExportConfig = (scope, groupId) => {
-  const key = exportScopeKey(scope, groupId);
-  return useQuery(`export-last:${key}`, () => api.exporter.lastConfig(key), ['exports']);
-};
 export const useKeyCatalog = () => useQuery(...Q.keyCatalog);
 export function useNamePreview(template) {
   const t = useDebounced(template, 140);
@@ -436,6 +444,7 @@ export const prefetchExport = () => { prefetch(...Q.keyCatalog); prefetch(...Q.g
 export const prefetchSettings = () => { prefetch(...Q.backup); prefetch(...Q.keyCatalog); };
 export const exportActions = {
   start: api.exporter.start,
+  lastConfig: (scope, groupId) => api.exporter.lastConfig(exportScopeKey(scope, groupId)),
   saveConfig: (scope, groupId, config) => api.exporter.saveConfig(exportScopeKey(scope, groupId), config),
   filterText: api.exporter.filterText,
   validate: api.exporter.validate,

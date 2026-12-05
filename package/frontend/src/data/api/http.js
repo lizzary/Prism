@@ -49,3 +49,21 @@ export async function request(path, { method = 'GET', body, headers, ...options 
     throw error;
   }
 }
+
+export function get(path, params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== '') query.set(key, value);
+  }
+  return request('/api/' + path + (query.size ? '?' + query : ''));
+}
+
+// Action consumers use {ok, error} for expected failures. Read failures propagate
+// to the bridge so an unsuccessful load cannot enter a page cache as data.
+export async function action(path, method = 'POST', body) {
+  try {
+    return { ok: true, ...await request('/api/' + path, { method, body }) };
+  } catch (error) {
+    return { ok: false, error: error.code ?? 'network', message: error.message };
+  }
+}

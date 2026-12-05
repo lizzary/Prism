@@ -145,6 +145,7 @@ func TestSnapshotArchiveRoundTripHTTP(t *testing.T) {
 	var cleared struct {
 		Cleared bool `json:"cleared"`
 	}
+	dest.request("DELETE", api+"/"+second+"?preserveHistory=true", nil, 409, nil)
 	dest.request("DELETE", api+"/"+second, nil, 200, &cleared)
 	if !cleared.Cleared {
 		t.Fatal("last deletion did not clear history")

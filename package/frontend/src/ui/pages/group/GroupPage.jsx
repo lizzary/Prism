@@ -176,8 +176,8 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
 
   const openFile = (fid) => navigate(board ? paths.boardFile(id, fid) : paths.file(id, fid));
   const download = async (ids) => {
-    const r = await fileActions.download(ids);
-    if (!r.ok) return;
+    const r = await fileActions.download(ids, saveFile);
+    if (!r.ok) { toast(t(`tasks.errors.${r.error}`), { tone: 'warn' }); return; }
     if (r.file) { saveFile(r.file.url, r.file.name); toast(t('group.saving', { name: r.file.name }), { icon: 'download' }); }
     else toast(t('group.packing', { n: fmt.number(r.count), count: r.count }), { icon: 'download' });
   };
@@ -228,7 +228,7 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
   };
   const reindex = async (ids, kinds) => {
     const r = await fileActions.reindex(ids, kinds);
-    if (r.ok) toast(t('group.reindex.started', { n: fmt.number(ids.length), count: ids.length }), { icon: 'reindex' });
+    if (r.ok) toast(t('group.reindex.started', { n: fmt.number(r.files), count: r.files }), { icon: 'reindex' });
     else if (r.error) toast(t(`tasks.errors.${r.error}`), { tone: 'warn' });
     setAsk(null);
   };
@@ -634,7 +634,7 @@ function ActiveTasks({ groupId }) {
   const t = useT();
   const fmt = useFormat();
   const text = useTaskText();
-  const tasks = useTasks().filter((x) => (x.state === 'running' || x.state === 'queued') && (x.group?.id === groupId || x.groups.some((g) => g.id === groupId)));
+  const tasks = useTasks().filter((x) => (x.state === 'running' || x.state === 'queued') && (x.group?.id === groupId || x.groups?.some((g) => g.id === groupId)));
   if (!tasks.length) return null;
   return (
     <div className={s.tasks}>

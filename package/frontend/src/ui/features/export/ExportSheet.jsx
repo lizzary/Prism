@@ -1,7 +1,7 @@
 // Export: which groups, where to, which import dates and file types, and how the files are named and arranged —
 // with the folders it will create previewed live. From a group's page the group is already chosen.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FILE_KINDS, exportActions, useExportOptions, useExportPreview, useLastExportConfig } from '../../../bridge/index.js';
+import { FILE_KINDS, exportActions, useExportOptions, useExportPreview } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { dayKey, useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -15,12 +15,7 @@ import { TemplateInput } from './TemplateInput.jsx';
 import { TreePreview } from './TreePreview.jsx';
 import s from './ExportSheet.module.css';
 
-/** group / colour group / original name: each group a folder, its colour groups inside (files in none sit in the group's folder). */
-const DEFAULT_TEMPLATE = [
-  { type: 'key', kind: 'agg', id: 'group.name' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'agg', id: 'color.name' }, { type: 'text', text: '/' },
-  { type: 'key', kind: 'data', id: 'file.name' },
-];
+const EMPTY = [];
 const PRESETS = ['today', 'd7', 'd30', 'month', 'year', 'all'];
 function presetRange(key) {
   const now = new Date(), today = dayKey(now);
@@ -40,47 +35,54 @@ export default function ExportSheet({ open, onClose, scope = 'home', groupId, no
   const t = useT();
   const fmt = useFormat();
   const inGroup = scope === 'group' && !!groupId;
-  const { data: last, loading: lastLoading } = useLastExportConfig(inGroup ? 'group' : 'home', groupId);
   const [cfg, setCfg] = useState(null);
   const [starting, setStarting] = useState(false);
-  const inited = useRef(null);
 
   // each opening starts from the page's last configuration; a group's page always includes its group
   useEffect(() => {
-    if (!open || lastLoading || inited.current === nonce) return;
-    inited.current = nonce;
-    const base = { groupIds: inGroup ? [groupId] : [], outputDir: 'D:\\Exports\\Prism', dates: { mode: 'all' }, fileTypes: null, template: DEFAULT_TEMPLATE, maxPerDir: 5, ...(last ?? {}) };
-    if (inGroup && !base.groupIds.includes(groupId)) base.groupIds = [groupId, ...base.groupIds];
-    setCfg(base);
-  }, [open, lastLoading, last, nonce, inGroup, groupId]);
+    if (!open) return;
+    let active = true;
+    setCfg(null);
+    exportActions.lastConfig(scope, groupId).then(last => {
+      if (!active) return;
+      const base = { outputDir: '', dates: { mode: 'all' }, fileTypes: null, maxPerDir: 5, ...last };
+      base.groupIds = last?.groupIds ?? [];
+      if (inGroup && !base.groupIds.includes(groupId)) base.groupIds = [groupId, ...base.groupIds];
+      setCfg(base);
+    }).catch(error => { if (active) toast(error.message, { tone: 'warn' }); });
+    return () => { active = false; };
+  }, [open, nonce, scope, inGroup, groupId]);
 
-  // the configuration is remembered for the page (optimistically: nothing waits for it)
-  useEffect(() => {
-    if (!cfg) return undefined;
-    const id = setTimeout(() => exportActions.saveConfig(inGroup ? 'group' : 'home', groupId, cfg), 500);
-    return () => clearTimeout(id);
-  }, [cfg, inGroup, groupId]);
-
-  const set = (patch) => setCfg((c) => ({ ...c, ...patch }));
-  const { data: options } = useExportOptions(inGroup ? 'group' : 'home', cfg?.groupIds ?? []);
-  const allTypes = useMemo(() => options?.fileTypes.map((f) => f.ext) ?? [], [options]);
+  const { data: options, error: optionsError, current: currentOptions } = useExportOptions(open ? scope : null, cfg?.groupIds ?? EMPTY);
+  useEffect(() => { if (open && optionsError) toast(optionsError.message, { tone: 'warn' }); }, [open, optionsError]);
+  const template = cfg?.template ?? options?.defaultTemplate;
+  const set = patch => {
+    const next = { ...cfg, template, ...patch };
+    setCfg(next);
+    if (!exportActions.validate(next.template).length) {
+      exportActions.saveConfig(scope, groupId, next).catch(error => toast(error.message, { tone: 'warn' }));
+    }
+  };
+  const allTypes = useMemo(() => options?.fileTypes.map((f) => f.ext) ?? EMPTY, [options]);
   const known = useMemo(() => new Set(options?.groups.map((g) => g.id) ?? []), [options]);
-  const errors = useMemo(() => (cfg ? exportActions.validate(cfg.template) : []), [cfg]);
-  const resolved = cfg && options ? {
+  const errors = useMemo(() => (template ? exportActions.validate(template) : EMPTY), [template]);
+  const resolved = useMemo(() => cfg && options ? {
     groupIds: cfg.groupIds.filter((id) => known.has(id)), outputDir: cfg.outputDir, dates: cfg.dates,
-    fileTypes: (cfg.fileTypes ?? allTypes).filter((x) => allTypes.includes(x)), template: cfg.template,
-  } : null;
+    fileTypes: (cfg.fileTypes ?? allTypes).filter((x) => allTypes.includes(x)), template,
+  } : null, [cfg, options, known, allTypes, template]);
   const previewable = resolved && !errors.length && resolved.groupIds.length > 0;
-  const { data: plan, loading: planning } = useExportPreview(previewable ? resolved : null, cfg?.maxPerDir ?? 5);
+  const { data: plan, loading: planning, current, error: previewError } = useExportPreview(previewable ? resolved : null, cfg?.maxPerDir ?? 5);
   // nothing chosen yet is where everyone starts: said quietly; a missing folder is a real problem
   const problem = !cfg ? null : !resolved?.groupIds.length ? { tone: 'hint', text: t('export.errors.noGroups') }
-    : !cfg.outputDir.trim() ? { tone: 'warn', text: t('export.errors.noDir') } : null;
-  const canStart = previewable && !problem && plan?.files > 0 && !starting;
+    : !cfg.outputDir.trim() ? { tone: 'warn', text: t('export.errors.noDir') }
+    : previewError ? { tone: 'warn', text: previewError.message } : null;
+  const canStart = previewable && currentOptions && current && !problem && plan?.files > 0 && !starting;
 
   const start = async () => {
     setStarting(true);
     const res = await exportActions.start(resolved);
     setStarting(false);
+    if (!res.ok) { toast(t(`tasks.errors.${res.error}`), { tone: 'warn' }); return; }
     toast(t('export.started', { n: res.files, count: fmt.number(res.files) }), { tone: 'ok', icon: 'export' });
     onClose();
   };
@@ -93,7 +95,7 @@ export default function ExportSheet({ open, onClose, scope = 'home', groupId, no
           <h2 className={s.title}>{inGroup ? t('export.groupTitle') : t('export.homeTitle')}</h2>
           <IconButton icon="close" label={t('common.close')} onClick={onClose} />
         </header>
-        {!cfg ? <div className={s.wait}><Spinner size={22} /></div> : (
+        {!cfg || !template ? <div className={s.wait}><Spinner size={22} /></div> : (
           <div className={s.main}>
             <div className={s.config}>
               <Section n={1} title={t('export.groups')}>
@@ -119,7 +121,7 @@ export default function ExportSheet({ open, onClose, scope = 'home', groupId, no
             <div className={s.result}>
               <div className={s.nameBlock}>
                 <div className={s.nameHead}><span className={s.step}>5</span>{t('export.fileName')}</div>
-                <TemplateInput value={cfg.template} onChange={(template) => set({ template })} catalog={options?.keys}
+                <TemplateInput value={template} onChange={(template) => set({ template })} catalog={options?.keys}
                   prefix={cfg.outputDir || '…'} suffix={`.${options?.fileTypes[0]?.ext ?? 'png'}`} invalid={errors.length > 0} />
                 {errors.length > 0 && <ul className={s.errors}>{errors.map((e) => <li key={e.code}><Icon name="alert" size={14} />{t(`export.errors.${e.code}`)}</li>)}</ul>}
               </div>

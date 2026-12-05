@@ -10,7 +10,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Popover, Portal, Tooltip, useModalLayer, usePresence, useScrollLock } from '../../components/overlay.jsx';
-import { Spinner } from '../../components/feedback.jsx';
+import { Spinner, toast } from '../../components/feedback.jsx';
 import { ScopePicker } from './ScopePicker.jsx';
 import s from './SearchPalette.module.css';
 
@@ -18,6 +18,16 @@ const TEXT_DOMAINS = [['tags', 'tag'], ['positive', 'prompt-plus'], ['negative',
 const INDEX_DOMAINS = [['semantic', 'text-image'], ['similar', 'image-search']];
 const COLS = 6;
 const MAX_TOKENS = 6;
+
+function searchError(error, t) {
+  if (error.code === 'invalid' && error.field === 'size') return t('search.imageTooLarge');
+  const keys = {
+    notFound: 'search.imageExpired', unsupported: 'group.uploadReasons.unsupported',
+    unreadable: 'group.uploadReasons.unreadable', engineMissing: 'tasks.errors.engineMissing',
+    gpuUnavailable: 'tasks.errors.gpuUnavailable', imageModelMissing: 'tasks.errors.imageModelMissing',
+  };
+  return keys[error.code] ? t(keys[error.code]) : error.message;
+}
 
 /** A search opened on a group's page looks inside that group; from anywhere else it looks at tags and prompts. */
 const initialDomains = (groupId, preset) => ({
@@ -68,8 +78,11 @@ function Palette({ state, handoff, modal, onClose, caps, groups, colors, groupId
   const groupsBtn = useRef(null);
   const colorsBtn = useRef(null);
   const fileInput = useRef(null);
-  const { data, loading, settled } = useSearch(text, domains, domains.similar ? image?.token : null);
+  const upload = useRef(null);
+  const { data, loading, settled, error } = useSearch(text, domains, domains.similar ? image?.token : null);
 
+  useEffect(() => () => upload.current?.abort(), []);
+  useEffect(() => { if (state === 'exit') upload.current?.abort(); }, [state]);
   useEffect(() => { const id = setTimeout(() => input.current?.focus(), 30); return () => clearTimeout(id); }, []);
   useEffect(() => { setActive(0); }, [settled?.text, settled?.image, domains]);
 
@@ -101,16 +114,24 @@ function Palette({ state, handoff, modal, onClose, caps, groups, colors, groupId
   const available = (k) => caps?.[k]?.available;
   const toggle = (k) => {
     if (INDEX_DOMAINS.some(([d]) => d === k) && !available(k)) { setNudge(`${k}:${Date.now()}`); return; }
+    if (k === 'similar' && domains.similar) upload.current?.abort();
     setDomains((d) => ({ ...d, [k]: !d[k] }));
     if (k === 'similar' && !domains.similar && !image) setTimeout(() => fileInput.current?.click(), 0);
   };
   const setScope = (key, ids) => setDomains((d) => ({ ...d, [key]: ids }));
   const takeImage = async (source) => {
     if (!source || !available('similar')) return;
-    if (source instanceof Blob && !source.type.startsWith('image/')) return;
-    const q = await searchActions.queryImage(source);
-    setImage(q);
-    setDomains((d) => ({ ...d, similar: true }));
+    upload.current?.abort();
+    const controller = new AbortController();
+    upload.current = controller;
+    try {
+      const q = await searchActions.queryImage(source, controller.signal);
+      if (controller.signal.aborted) return;
+      setImage(q);
+      setDomains((d) => ({ ...d, similar: true }));
+    } catch (err) {
+      if (err.name !== 'AbortError' && !controller.signal.aborted) toast(searchError(err, t), { tone: 'error' });
+    }
   };
 
   const tokens = [
@@ -139,7 +160,7 @@ function Palette({ state, handoff, modal, onClose, caps, groups, colors, groupId
             {domains.similar && (image ? (
               <span className={s.queryImage}>
                 <img src={image.url} alt="" />
-                <button type="button" onClick={() => setImage(null)} aria-label={t('search.removeImage')}><Icon name="close" size={11} /></button>
+                <button type="button" onClick={() => { upload.current?.abort(); setImage(null); }} aria-label={t('search.removeImage')}><Icon name="close" size={11} /></button>
               </span>
             ) : (
               <Tooltip label={t('search.dropImage')}>
@@ -171,7 +192,7 @@ function Palette({ state, handoff, modal, onClose, caps, groups, colors, groupId
                       <Icon name={locked ? 'lock' : icon} size={14} />{t(`search.d.${d}`)}
                     </button>
                   );
-                  return locked ? <Tooltip key={d} label={t('search.locked')}>{btn}</Tooltip> : btn;
+                  return locked ? <Tooltip key={d} label={t(caps[d].reason === 'noModel' ? 'tasks.errors.imageModelMissing' : 'search.locked')}>{btn}</Tooltip> : btn;
                 })}
               </span>
             </div>
@@ -213,7 +234,7 @@ function Palette({ state, handoff, modal, onClose, caps, groups, colors, groupId
 
           <div ref={list} className={s.results}>
             {!settled && <div className={s.hint}><Icon name="sparkle" size={18} />{t('search.idle')}</div>}
-            {settled && !loading && !items.length && <div className={s.hint}><Icon name="search" size={18} />{t('search.none')}</div>}
+            {settled && !loading && !items.length && <div className={s.hint}><Icon name="search" size={18} />{error ? searchError(error, t) : t('search.none')}</div>}
             {data.groups.length > 0 && (
               <section>
                 <h4 className={s.section}>{t('search.resultsGroups')}</h4>

@@ -108,6 +108,8 @@ func (s *server) snapshotResult(w http.ResponseWriter, r *http.Request, v any, e
 		writeError(w, 400, "invalid", "Choose at least one group.", "groupIds")
 	case errors.Is(err, snapshots.ErrHead):
 		writeError(w, 409, "conflict", "The current snapshot is still in use.", "")
+	case errors.Is(err, snapshots.ErrLast):
+		writeError(w, 409, "confirmLast", "Confirm clearing the snapshot history.", "")
 	default:
 		s.result(w, r, v, err)
 	}
@@ -236,7 +238,7 @@ func (s *server) editSnapshot(w http.ResponseWriter, r *http.Request) {
 	var v any
 	if r.Method == http.MethodDelete {
 		var cleared bool
-		cleared, err = res.Snapshots.Hide(r.Context(), r.PathValue("id"))
+		cleared, err = res.Snapshots.Hide(r.Context(), r.PathValue("id"), r.URL.Query().Get("preserveHistory") != "true")
 		v = map[string]bool{"cleared": cleared}
 	} else {
 		err = res.Snapshots.Unhide(r.Context(), r.PathValue("id"))
@@ -257,6 +259,8 @@ func (s *server) loadSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { res.Snapshots.release(); s.bus.Publish("snapshots", nil) }()
+	s.bus.Publish("snapshotLoading", true)
+	defer s.bus.Publish("snapshotLoading", false)
 	// The resource lease pins the gallery until completion, even on disconnect.
 	ctx := context.WithoutCancel(r.Context())
 	id := r.PathValue("id")

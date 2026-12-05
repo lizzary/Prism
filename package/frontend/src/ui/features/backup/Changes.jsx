@@ -102,7 +102,7 @@ function FileList({ files }) {
     <div className={s.files}>
       <ul>
         {files.items.map((f, i) => {
-          const cut = f.path.lastIndexOf('\\');
+          const cut = Math.max(f.path.lastIndexOf('/'), f.path.lastIndexOf('\\'));
           return (
             <li key={`${f.change}:${f.path}`} className={s.file} data-change={f.change} style={{ '--k': Math.min(i, 30) }}>
               <span className={s.badge} data-change={f.change}><Icon name={GLYPH[f.change]} size={11} stroke={2.2} /></span>

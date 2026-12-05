@@ -1,5 +1,5 @@
-import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { settingsActions, startAccess, useAccess, useConnectionRevision, useLibraryGeneration, usePresenceClock, useSetting } from '../bridge/index.js';
+import { lazy, Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
+import { settingsActions, startAccess, useAccess, useConnectionRevision, useLibraryGeneration, usePresenceClock, useRemoteSnapshotLoad, useSetting } from '../bridge/index.js';
 import { I18nProvider, useT } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
 import { navigate, paths, useRoute } from './router.jsx';
@@ -13,6 +13,8 @@ import { HomePage } from '../ui/pages/home/HomePage.jsx';
 import { GroupPage } from '../ui/pages/group/GroupPage.jsx';
 import { LoginPage } from '../ui/pages/login/LoginPage.jsx';
 
+const LoadDialog = lazy(() => import('../ui/features/backup/BackupDialogs.jsx').then(m => ({ default: m.LoadDialog })));
+
 export function App() {
   // a new language relabels everything; the theme only reaches the document (DocumentSync), so it re-renders nothing else
   const language = useSetting('language');
@@ -20,9 +22,16 @@ export function App() {
     <I18nProvider lang={language}>
       <DocumentSync />
       <Gate />
+      <SnapshotLoadStatus />
       <Toaster />
     </I18nProvider>
   );
+}
+
+function SnapshotLoadStatus() {
+  const { locked } = useAccess();
+  const loading = useRemoteSnapshotLoad();
+  return locked === false && loading && <Suspense fallback={null}><LoadDialog globalLoading /></Suspense>;
 }
 
 /** The document follows the theme and language settings, and remembers them for the first paint of the next visit. */

@@ -40,7 +40,7 @@ export function IndexFiles({ overview, groupId, onGroup, focus, onFocus, onLeave
   const seen = useRef(new Map());
   for (const r of rows) seen.current.set(r.id, r);
   // (what the list's headings show of each group — kept while names and covers stay the same)
-  const groupSig = overview.groups.map((g) => `${g.id}:${g.name}:${g.cover?.id}`).join('|');
+  const groupSig = overview.groups.map((g) => `${g.id}:${g.name}:${g.cover?.id}:${g.cover?.v}`).join('|');
   const groups = useMemo(() => new Map(overview.groups.map((g) => [g.id, { id: g.id, name: g.name, cover: g.cover }])), [groupSig]); // eslint-disable-line react-hooks/exhaustive-deps
   const scope = groupId ? groups.get(groupId) : null;
 
@@ -92,7 +92,7 @@ export function IndexFiles({ overview, groupId, onGroup, focus, onFocus, onLeave
     const r = await indexActions.reindex(ids, kinds);
     setAsking(false);
     if (!r.ok) { if (r.error) toast(t(`tasks.errors.${r.error}`), { tone: 'warn' }); return; }
-    toast(t('index.started', { n: fmt.number(ids.length), count: ids.length }), { tone: 'ok', icon: 'reindex' });
+    toast(t('index.started', { n: fmt.number(r.files), count: r.files }), { tone: 'ok', icon: 'reindex' });
     clear();
   };
 

@@ -78,6 +78,7 @@ type Service struct {
 	deleting     map[string]bool
 	jobs         map[string]*downloading
 	selection    map[string]string
+	gpuFailures  map[string]bool
 	gpuName      string
 	lastPublish  time.Time
 	publishTimer *time.Timer
@@ -94,7 +95,7 @@ func newService(opts Options, catalog []Spec) *Service {
 	s := &Service{
 		opts: opts, catalog: catalog, byID: map[string]Spec{}, installed: map[string]bool{},
 		jobs: map[string]*downloading{}, deleting: map[string]bool{}, selection: map[string]string{}, slots: map[string]*modelSlot{},
-		client: http.DefaultClient, idle: 5 * time.Minute,
+		gpuFailures: map[string]bool{}, client: http.DefaultClient, idle: 5 * time.Minute,
 		open: func(spec Spec, dir, dep string, gpu bool, p int) (inferenceDriver, error) {
 			return OpenDriver(spec, dir, dep, gpu, p)
 		},
@@ -154,6 +155,9 @@ func (s *Service) snapshotLocked() List {
 			m.Progress, m.TaskID, m.State = &prog, &taskID, "downloading"
 		case s.readyLocked(spec.ID):
 			m.State, m.InUse = "ready", s.selection[spec.Kind] == spec.ID
+			if s.gpuFailures[spec.ID] {
+				m.Reason = "gpuUnavailable"
+			}
 		case s.opts.Sources[spec.ID] == "":
 			m.Reason = "noSource"
 		}

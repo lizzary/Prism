@@ -2,7 +2,7 @@ import { request } from './http.js';
 
 const listeners = new Set();
 const topics = ['tasks', 'models', 'index', 'reminder', 'settings', 'access',
-  'library', 'viewed', 'language', 'mcp', 'snapshots', 'exports', 'activity', 'reset'];
+  'library', 'viewed', 'language', 'mcp', 'snapshots', 'snapshotLoading', 'exports', 'activity', 'reset'];
 let stream;
 let opened = false;
 let generation = 0;

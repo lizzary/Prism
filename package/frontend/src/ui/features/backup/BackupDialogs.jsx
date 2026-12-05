@@ -5,13 +5,11 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, Checkbox, Field, TextInput } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
-import { ProgressBar, Spinner } from '../../components/feedback.jsx';
+import { ProgressBar, Spinner, toast } from '../../components/feedback.jsx';
 import { GroupSelector } from '../../components/GroupSelector.jsx';
 import { FolderPicker } from '../folders/FolderPicker.jsx';
 import { snapshotTitle } from './Timeline.jsx';
 import s from './BackupSheet.module.css';
-
-const BACKUP_DIR = 'D:\\Prism\\backup';
 
 /** A tiny framed collage of a snapshot, for dialogs and lists. */
 export function Thumb({ snap, size = 'md' }) {
@@ -90,11 +88,12 @@ export function CreateDialog({ open, onClose, pending, onCreate }) {
 }
 
 // ------------------------------------------------------------------ load
-export function LoadDialog({ snap, pending, onClose, onLoaded }) {
+export function LoadDialog({ snap, pending, onClose, onLoaded, globalLoading = false }) {
   const t = useT();
   const fmt = useFormat();
   const [saveFirst, setSaveFirst] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [submitting, setLoading] = useState(false);
+  const loading = submitting || globalLoading;
   const [shown, setShown] = useState(snap);
   useEffect(() => { if (snap) { setShown(snap); setSaveFirst(false); setLoading(false); } }, [snap]);
   const load = async () => {
@@ -102,23 +101,24 @@ export function LoadDialog({ snap, pending, onClose, onLoaded }) {
     const res = await backupActions.load(shown.id, { saveFirst });
     setLoading(false);
     if (res.ok) onLoaded(shown);
+    else toast(res.message, { tone: 'error' });
   };
   return (
-    <Dialog open={!!snap} onClose={loading ? () => {} : onClose} dismissible={!loading} size="md" title={t('backup.loadTitle')}
+    <Dialog open={!!snap || globalLoading} onClose={loading ? () => {} : onClose} dismissible={!loading} size="md" title={t('backup.loadTitle')}
       footer={<>
         <Button variant="ghost" disabled={loading} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="history" loading={loading} onClick={load} data-autofocus>{t('backup.loadAction')}</Button>
+        <Button variant="danger" icon="history" loading={loading} disabled={loading} onClick={load} data-autofocus>{t('backup.loadAction')}</Button>
       </>}>
-      {shown && (
+      {(shown || loading) && (
         <div className={s.dialogBody}>
-          <div className={s.snapCard}>
+          {shown && <div className={s.snapCard}>
             <Thumb snap={shown} size="lg" />
             <div className={s.snapCardText}>
               <div className={s.snapCardTitle}>{snapshotTitle(t, fmt, shown)}</div>
               <div className={`${s.snapCardMeta} num`}>{fmt.dateTime(shown.createdAt)}</div>
               <div className={`${s.snapCardMeta} num`}>{t('backup.contains', { groups: fmt.number(shown.totals.groups), files: fmt.number(shown.totals.files) })}</div>
             </div>
-          </div>
+          </div>}
           {loading ? (
             <div className={s.loadingBox}>
               <span><Spinner size={15} />{t('backup.loading')}</span>
@@ -143,7 +143,7 @@ export function LoadDialog({ snap, pending, onClose, onLoaded }) {
 }
 
 // ------------------------------------------------------------------ delete
-export function DeleteDialog({ snap, onClose, onConfirm }) {
+export function DeleteDialog({ snap, last, onClose, onConfirm }) {
   const t = useT();
   const fmt = useFormat();
   const [shown, setShown] = useState(snap);
@@ -152,12 +152,12 @@ export function DeleteDialog({ snap, onClose, onConfirm }) {
     <Dialog open={!!snap} onClose={onClose} size="sm" title={t('backup.deleteTitle')}
       footer={<>
         <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="danger" icon="trash" onClick={() => onConfirm(shown)} data-autofocus>{t('backup.delete')}</Button>
+        <Button variant="danger" icon="trash" onClick={() => onConfirm(shown, last)} data-autofocus>{t('backup.delete')}</Button>
       </>}>
       {shown && (
         <div className={s.deleteBody}>
           <Thumb snap={shown} />
-          <p>{t('backup.deleteBody', { name: snapshotTitle(t, fmt, shown) })}</p>
+          <p>{t(last ? 'backup.deleteLastBody' : 'backup.deleteBody', { name: snapshotTitle(t, fmt, shown) })}</p>
         </div>
       )}
     </Dialog>
@@ -169,7 +169,7 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
   const t = useT();
   const fmt = useFormat();
   const [ids, setIds] = useState([]);
-  const [dir, setDir] = useState(BACKUP_DIR);
+  const [dir, setDir] = useState('');
   const [browsing, setBrowsing] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setIds(initial ? [initial] : snapshots.map((x) => x.id)); setBusy(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -179,6 +179,7 @@ export function ExportDialog({ open, onClose, snapshots, initial, onStarted }) {
     const res = await backupActions.exportTo({ ids, dir });
     setBusy(false);
     if (res.ok) { onStarted(ids.length); onClose(); }
+    else toast(res.message, { tone: 'error' });
   };
   const all = ids.length === snapshots.length;
   return (
@@ -232,12 +233,12 @@ export function ImportFlow({ open, onClose, onStarted }) {
   const [info, setInfo] = useState(null);
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
-  const last = useRef(BACKUP_DIR);
+  const last = useRef('');
   const picked = useRef(false);
   useEffect(() => { if (open) { setInfo(null); setBad(false); setPicking(true); picked.current = false; } }, [open]);
   const pick = async (path) => {
     picked.current = true;
-    last.current = path.slice(0, path.lastIndexOf('\\')) || BACKUP_DIR;
+    last.current = path.replace(/[^/\\]+$/, '');
     const res = await backupActions.inspect(path);
     if (res.ok) { setInfo(res); setBad(false); } else { setInfo(null); setBad(true); }
   };
@@ -247,6 +248,7 @@ export function ImportFlow({ open, onClose, onStarted }) {
     const res = await backupActions.importFrom(info.path);
     setBusy(false);
     if (res.ok) { onStarted(); onClose(); }
+    else toast(res.message, { tone: 'error' });
   };
   return (
     <>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { backupActions, useBackup, useBackupChanges, useTasks } from '../../../bridge/index.js';
+import { backupActions, libraryGeneration, useBackup, useBackupChanges, useTasks } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -63,16 +63,31 @@ export default function BackupSheet({ open, onClose, onLeave, nonce, handoff }) 
   const create = async (name, groupIds) => {
     const res = await backupActions.create(name, groupIds);
     if (!res.ok && res.error === 'nothing') toast(t('backup.nothingForGroups'), { tone: 'warn' });
+    else if (!res.ok) toast(res.message, { tone: 'error' });
   };
-  const remove = async (target) => {
+  const remove = async (target, last) => {
+    const generation = libraryGeneration();
     setDialog(null);
     setLeaving(target.id);
     await new Promise((r) => setTimeout(r, 460));
-    const res = await backupActions.remove(target.id);
+    if (generation !== libraryGeneration()) return;
+    const res = await backupActions.remove(target.id, last);
+    if (generation !== libraryGeneration()) return;
     setLeaving(null);
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (res.error === 'confirmLast') setDialog({ kind: 'delete', snap: target, last: true });
+      else toast(res.message, { tone: 'error' });
+      return;
+    }
     setSelected('now');
-    toast(t('backup.deleted'), { tone: 'ok', icon: 'trash', action: { label: t('common.undo'), onClick: () => backupActions.restore(target.id) } });
+    const undo = async () => {
+      if (generation !== libraryGeneration()) return;
+      const result = await backupActions.restore(target.id);
+      if (!result.ok) toast(result.message, { tone: 'error' });
+    };
+    toast(t(res.cleared ? 'backup.historyCleared' : 'backup.deleted'), {
+      tone: 'ok', icon: 'trash', action: res.cleared ? null : { label: t('common.undo'), onClick: undo },
+    });
   };
 
   const index = snap ? snaps.indexOf(snap) : -1;
@@ -123,12 +138,12 @@ export default function BackupSheet({ open, onClose, onLeave, nonce, handoff }) 
                 <div className={s.aboutActions}>
                   <Button icon="history" disabled={busy} onClick={() => setDialog({ kind: 'load', snap })}>{t('backup.load')}</Button>
                   <Button variant="ghost" icon="export" onClick={() => setDialog({ kind: 'export', snap })}>{t('backup.exportOne')}</Button>
-                  {snap.id === data.head ? (
+                  {snap.id === data.head && snaps.length > 1 ? (
                     <Tooltip label={t('backup.cantDeleteCurrent')}>
                       <span className={s.disabledWrap} tabIndex={0}><Button variant="ghost" icon="trash" disabled>{t('backup.delete')}</Button></span>
                     </Tooltip>
                   ) : (
-                    <Button variant="ghost" icon="trash" className={s.deleteBtn} onClick={() => setDialog({ kind: 'delete', snap })}>{t('backup.delete')}</Button>
+                    <Button variant="ghost" icon="trash" className={s.deleteBtn} onClick={() => setDialog({ kind: 'delete', snap, last: snaps.length === 1 })}>{t('backup.delete')}</Button>
                   )}
                 </div>
               </>
@@ -155,7 +170,7 @@ export default function BackupSheet({ open, onClose, onLeave, nonce, handoff }) 
       <CreateDialog open={naming} onClose={() => setNaming(false)} pending={data?.pending} onCreate={create} />
       <LoadDialog snap={dialog?.kind === 'load' ? dialog.snap : null} pending={pending} onClose={() => setDialog(null)}
         onLoaded={(x) => { setDialog(null); setSelected(x.id); toast(t('backup.loaded', { name: snapshotTitle(t, fmt, x) }), { tone: 'ok', icon: 'history' }); }} />
-      <DeleteDialog snap={dialog?.kind === 'delete' ? dialog.snap : null} onClose={() => setDialog(null)} onConfirm={remove} />
+      <DeleteDialog snap={dialog?.kind === 'delete' ? dialog.snap : null} last={dialog?.last} onClose={() => setDialog(null)} onConfirm={remove} />
       <ExportDialog open={dialog?.kind === 'export'} initial={dialog?.snap?.id} snapshots={snaps} onClose={() => setDialog(null)}
         onStarted={(n) => toast(t('backup.exportStarted', { n }), { tone: 'ok', icon: 'export' })} />
       <ImportFlow open={dialog?.kind === 'import'} onClose={() => setDialog(null)} onStarted={() => toast(t('backup.importStarted'), { tone: 'ok', icon: 'import' })} />

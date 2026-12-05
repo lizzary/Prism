@@ -42,6 +42,7 @@ export default function IndexSheet({ open, onClose, onLeave, nonce, handoff, tab
     const r = await indexActions.indexWaiting();
     setStarting(false);
     if (r.ok) toast(t('index.started', { n: fmt.number(r.files), count: r.files }), { tone: 'ok', icon: 'reindex' });
+    else toast(t(`tasks.errors.${r.error}`), { tone: 'warn' });
   };
   const focusOn = (f) => { setFocus(f); setTab('files'); };
 

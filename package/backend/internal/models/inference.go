@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"prism/internal/engine"
 )
 
 type inferenceDriver interface {
@@ -143,6 +145,17 @@ func (s *Service) load(slot *modelSlot, spec Spec, gpu bool) error {
 		return ErrConflict
 	}
 	driver, err := s.open(spec, dir, s.opts.Dependence, gpu, s.opts.Parallelism)
+	// Device enumeration is only a name lookup. Remember the provider's actual
+	// initialization result per model, and publish a recovery on a later GPU load.
+	if gpu && (err == nil || errors.Is(err, engine.ErrGPUUnavailable)) {
+		s.mu.Lock()
+		failed := err != nil
+		if s.gpuFailures[spec.ID] != failed {
+			s.gpuFailures[spec.ID] = failed
+			s.publishLocked()
+		}
+		s.mu.Unlock()
+	}
 	if err != nil {
 		return err
 	}

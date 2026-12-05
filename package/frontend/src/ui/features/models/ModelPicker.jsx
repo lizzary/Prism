@@ -117,7 +117,7 @@ function CatalogRow({ m, i, onUsed, onRedownload }) {
   const pct = percent(p);
   const use = async () => {
     const res = await modelActions.use(m.id);
-    if (!res.ok) return;
+    if (!res.ok) { toast(t(`tasks.errors.${res.error}`), { tone: 'warn' }); return; }
     onUsed?.();
     toast(t(`models.switched.${m.kind}`, { name: m.name }), {
       tone: 'ok', icon: KIND_ICON[m.kind],
@@ -127,6 +127,7 @@ function CatalogRow({ m, i, onUsed, onRedownload }) {
   const download = async () => {
     const res = await modelActions.download(m.id);
     if (res.ok) toast(t('models.started', { name: m.name }), { icon: 'download' });
+    else toast(t(`tasks.errors.${res.error}`), { tone: 'warn' });
   };
   const main = (
     <>
@@ -153,7 +154,7 @@ function CatalogRow({ m, i, onUsed, onRedownload }) {
           <span className={s.rowState}>
             {state === 'inUse' && <span className={s.pill} data-state="inUse"><i />{t('models.state.inUse')}</span>}
             {state === 'downloading' && <span className={`${s.pct} num`}>{p?.queued ? t('models.waiting') : p?.stage === 'connecting' ? t('models.connecting') : `${pct ?? 0}%`}</span>}
-            {state === 'missing' && <Button size="sm" variant="ghost" icon="download" className={s.get} onClick={download}>{t('models.download')}</Button>}
+            {state === 'missing' && <Button size="sm" variant="ghost" icon="download" className={s.get} disabled={m.reason === 'noSource'} onClick={download}>{t(m.reason === 'noSource' ? 'models.noSource' : 'models.download')}</Button>}
           </span>
         </div>
       )}
@@ -182,6 +183,7 @@ function RedownloadDialog({ model, onClose }) {
     setBusy(false);
     onClose();
     if (res.ok) toast(t('models.started', { name: shown.name }), { icon: 'download' });
+    else toast(t(`tasks.errors.${res.error}`), { tone: 'warn' });
   };
   return (
     <Dialog open={!!model} onClose={onClose} size="sm" title={t('models.redownloadTitle')}
@@ -194,15 +196,16 @@ function RedownloadDialog({ model, onClose }) {
   );
 }
 
-/** GPU acceleration: the models run on the graphics card when they can (the card found is named). */
+/** The detected device name and any GPU initialization failure for the models in use. */
 export function GpuSetting() {
   const t = useT();
   const models = useModels();
   const { gpu } = useSettings();
+  const failed = gpu && models.list.some((m) => m.inUse && m.reason === 'gpuUnavailable');
   return (
     <Block icon="gpu" title={t('settings.gpu')} desc={t('settings.gpuDesc')} control={<Switch checked={gpu} label={t('settings.gpu')} onChange={(on) => settingsActions.update({ gpu: on })} />}>
       <span className={s.device} data-on={gpu} data-none={!models.gpu || undefined}>
-        <i />{models.gpu?.name ?? t('settings.gpuNone')}
+        <i />{failed ? [models.gpu?.name, t('tasks.errors.gpuUnavailable')].filter(Boolean).join(' · ') : models.gpu?.name ?? t('settings.gpuNone')}
       </span>
     </Block>
   );

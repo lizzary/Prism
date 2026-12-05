@@ -34,20 +34,22 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
   const [query, setQuery] = useState('');
   const [reveal, setReveal] = useState(null);              // { id, secret, regenerated }
   const [confirm, setConfirm] = useState(null);            // { kind: 'delete' | 'regenerate', key }
-  const inited = useRef(null);
-
   useEffect(() => {
-    if (!open || !keys || inited.current === nonce) return;
-    inited.current = nonce;
-    setSelected(keys[0]?.id ?? null); setDrafts(new Map()); setQuery(''); setReveal(null);
-  }, [open, keys, nonce]);
+    setReveal(null);
+    if (open) { setSelected(null); setDrafts(new Map()); setQuery(''); setConfirm(null); }
+  }, [open, nonce]);
+  useEffect(() => {
+    if (open && selected === null && keys?.length) setSelected(keys[0].id);
+  }, [open, nonce, keys, selected]);
 
   const total = groups.length;
   const nameOf = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const q = query.trim().toLowerCase();
   const shown = (keys ?? []).filter((k) => !q || k.name.toLowerCase().includes(q) || k.last4.includes(q)
     || k.scope.groupIds.some((id) => nameOf.get(id)?.toLowerCase().includes(q)));
-  const key = keys?.find((k) => k.id === selected) ?? null;
+  // The create response can arrive before the refreshed key list. Keep the
+  // issued metadata with its one-time reveal so the secret is available immediately.
+  const key = keys?.find((k) => k.id === selected) ?? (reveal?.id === selected ? reveal.key : null);
   const base = selected === NEW ? blank() : key ? draftOf(key) : null;
   const draft = drafts.get(selected) ?? base;
   const setDraft = (next) => setDrafts((m) => new Map(m).set(selected, next));
@@ -57,6 +59,7 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
   const removeKey = async (k) => {
     const result = await mcpActions.remove(k.id);
     if (!result.ok) { toast(result.message, { tone: 'error' }); return; }
+    setReveal(null);
     dropDraft(k.id);
     const rest = (keys ?? []).filter((x) => x.id !== k.id);
     setSelected(rest[0]?.id ?? null);
@@ -120,7 +123,7 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
           </aside>
 
           <section className={s.detail}>
-            {keys && !keys.length && selected !== NEW ? (
+            {keys && !keys.length && selected !== NEW && !key ? (
               <div className={s.emptyWrap}>
                 <Empty title={t('mcp.noKeys')} action={<Button variant="primary" icon="plus" onClick={startNew}>{t('mcp.newKey')}</Button>}>{t('mcp.noKeysBody')}</Empty>
               </div>
@@ -130,7 +133,7 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
                 onChange={setDraft} onDiscard={() => dropDraft(selected)}
                 onSaved={(saved, secret) => {
                   dropDraft(selected);
-                  if (secret) { dropDraft(NEW); setSelected(saved.id); setReveal({ id: saved.id, secret }); }
+                  if (secret) { dropDraft(NEW); setSelected(saved.id); setReveal({ id: saved.id, key: saved, secret }); }
                 }}
                 onCancelNew={() => { dropDraft(NEW); setSelected(keys?.[0]?.id ?? null); }}
                 onDelete={() => setConfirm({ kind: 'delete', key })} onRegenerate={() => setConfirm({ kind: 'regenerate', key })} />

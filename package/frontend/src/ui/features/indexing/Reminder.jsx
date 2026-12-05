@@ -56,10 +56,12 @@ export function IndexReminder({ anchor }) {
     done();
     const res = await indexActions.indexWaiting();
     if (res.ok) toast(t('index.started', { n: fmt.number(res.files), count: res.files }), { tone: 'ok', icon: 'reindex' });
+    else toast(t(`tasks.errors.${res.error}`), { tone: 'warn' });
   };
   const view = () => { done(); open('index'); };
   const mute = async () => {
     const res = await done({ mute: true });
+    if (!res.ok) { toast(t(`tasks.errors.${res.error}`), { tone: 'warn' }); return; }
     toast(t('index.reminder.muted'), {
       icon: 'bell-off', duration: 6000,
       action: {

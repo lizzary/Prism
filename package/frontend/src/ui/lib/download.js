@@ -1,4 +1,4 @@
-/** Hand a file to the browser's download. `url` is an object URL from the data layer; it is released afterwards. */
+/** Let the browser stream the attachment from the authenticated download URL. */
 export function saveFile(url, name) {
   const a = document.createElement('a');
   a.href = url;
@@ -7,5 +7,4 @@ export function saveFile(url, name) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

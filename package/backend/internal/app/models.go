@@ -20,7 +20,8 @@ func (a *application) initModels() {
 	})
 	a.mu.Lock()
 	a.models = service
-	a.gpuInference = gpuinference.New(filepath.Join(a.home, "dependence"), a.scheduler, service.WithGPUChange, engine.VerifyGPUAt)
+	a.gpuInference = gpuinference.New(filepath.Join(a.home, "dependence"), a.scheduler, service.WithGPUChange, engine.VerifyGPUAt,
+		func(status gpuinference.Status) { a.bus.Publish("gpuInference", status) })
 	a.mu.Unlock()
 }
 

@@ -8,19 +8,41 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/gofrs/flock"
 	"prism/internal/platform"
 	"prism/internal/tasks"
 )
 
+// Option is a device that passed the latest check, with the ONNX Runtime
+// release it needs and the size of that download in bytes.
+type Option struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Ordinal  int    `json:"ordinal"`
+	CUDA     int    `json:"cuda"`
+	Compute  string `json:"compute"`
+	Memory   int64  `json:"memory"`
+	Runtime  string `json:"runtime"`
+	Download int64  `json:"download"`
+}
+
+// Status is shared by GET /api/gpu-inference, the gpuInference live topic and
+// the result of every GPU task. Problem and Detail explain a check that found
+// no usable device (see Report); Installation describes the installed runtime.
 type Status struct {
-	Checked   bool     `json:"checked"`
-	Available bool     `json:"available"`
-	Devices   []Device `json:"devices"`
-	Installed bool     `json:"installed"`
-	DeviceID  string   `json:"deviceId"`
-	TaskID    string   `json:"taskId"`
+	Checked      bool          `json:"checked"`
+	CheckedAt    *time.Time    `json:"checkedAt"`
+	Available    bool          `json:"available"`
+	Devices      []Option      `json:"devices"`
+	Rejected     []Rejected    `json:"rejected"`
+	Problem      string        `json:"problem"`
+	Detail       string        `json:"detail"`
+	Installed    bool          `json:"installed"`
+	DeviceID     string        `json:"deviceId"`
+	Installation *Installation `json:"installation"`
+	TaskID       string        `json:"taskId"`
 }
 
 type stateConflict string
@@ -33,17 +55,29 @@ type Service struct {
 	dir       string
 	scheduler *tasks.Scheduler
 	change    func(context.Context, func() error) error
-	probe     func(context.Context) ([]Device, error)
+	probe     func(context.Context) (Report, error)
 	verify    func(context.Context, string, int) error
+	publish   func(Status)
+	// announcing holds a status from its computation to its publication, so
+	// statuses go out in the order they were taken and the last one is current.
+	announcing sync.Mutex
 
-	mu      sync.Mutex
-	active  tasks.Handle
-	checked bool
-	devices []Device
+	mu        sync.Mutex
+	active    tasks.Handle
+	checked   bool
+	checkedAt time.Time
+	report    Report
 }
 
-func New(dir string, scheduler *tasks.Scheduler, change func(context.Context, func() error) error, verify func(context.Context, string, int) error) *Service {
-	return &Service{dir: dir, scheduler: scheduler, change: change, probe: Probe, verify: verify}
+// New starts with the installation on disk and no check. publish receives
+// every change of Status, beginning with the current one.
+func New(dir string, scheduler *tasks.Scheduler, change func(context.Context, func() error) error, verify func(context.Context, string, int) error, publish func(Status)) *Service {
+	if publish == nil {
+		publish = func(Status) {}
+	}
+	s := &Service{dir: dir, scheduler: scheduler, change: change, probe: Probe, verify: verify, publish: publish, report: emptyReport()}
+	s.announce()
+	return s
 }
 
 func (s *Service) activeIDLocked() string {
@@ -58,11 +92,46 @@ func (s *Service) activeIDLocked() string {
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, installed := Installed(s.dir)
-	return Status{
-		Checked: s.checked, Available: len(s.devices) > 0, Devices: append([]Device{}, s.devices...),
-		Installed: installed, DeviceID: id, TaskID: s.activeIDLocked(),
+	return s.statusLocked()
+}
+
+func (s *Service) statusLocked() Status {
+	st := Status{
+		Checked: s.checked, Available: len(s.report.Devices) > 0,
+		Devices: make([]Option, 0, len(s.report.Devices)), Rejected: slices.Clone(s.report.Rejected),
+		Problem: s.report.Problem, Detail: s.report.Detail, TaskID: s.activeIDLocked(),
+		Installation: installed(s.dir),
 	}
+	if st.Rejected == nil {
+		st.Rejected = []Rejected{}
+	}
+	if s.checked {
+		at := s.checkedAt
+		st.CheckedAt = &at
+	}
+	for _, d := range s.report.Devices {
+		version, size, _ := Download(d.CUDA)
+		st.Devices = append(st.Devices, Option{
+			ID: d.ID, Name: d.Name, Ordinal: d.Ordinal, CUDA: d.CUDA, Compute: d.Compute, Memory: d.Memory,
+			Runtime: version, Download: size,
+		})
+	}
+	if st.Installation != nil {
+		st.Installed, st.DeviceID = true, st.Installation.DeviceID
+		// A runtime installed before adapter names were recorded takes the
+		// name from the latest check.
+		if d, ok := findDevice(s.report.Devices, st.DeviceID); ok && st.Installation.Name == "" {
+			st.Installation.Name = d.Name
+		}
+	}
+	return st
+}
+
+// announce publishes the current status. Call it without holding mu.
+func (s *Service) announce() {
+	s.announcing.Lock()
+	defer s.announcing.Unlock()
+	s.publish(s.Status())
 }
 
 func findDevice(devices []Device, id string) (Device, bool) {
@@ -75,6 +144,14 @@ func findDevice(devices []Device, id string) (Device, bool) {
 }
 
 func (s *Service) Start(action, deviceID string) (string, error) {
+	id, err := s.start(action, deviceID)
+	if err == nil {
+		s.announce()
+	}
+	return id, err
+}
+
+func (s *Service) start(action, deviceID string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.activeIDLocked() != "" {
@@ -84,13 +161,21 @@ func (s *Service) Start(action, deviceID string) (string, error) {
 	switch action {
 	case "check", "remove":
 	case "install", "redownload":
-		if _, ok := findDevice(s.devices, deviceID); !ok {
+		current := installed(s.dir)
+		device, checked := findDevice(s.report.Devices, deviceID)
+		// The task checks the devices again before it downloads, so the
+		// installed adapter can be downloaded again without a separate check.
+		reinstall := action == "redownload" && current != nil && deviceID == current.DeviceID
+		if !checked && !reinstall {
 			return "", fmt.Errorf("%w: check for a compatible device before installation", ErrGPUUnavailable)
 		}
-		if _, ok := Installed(s.dir); ok && action == "install" {
+		if current != nil && action == "install" {
 			return "", stateConflict("GPU inference is already installed. Use redownload to replace it.")
 		}
-		spec.Unit = "bytes"
+		spec.Unit, spec.Label = "bytes", device.Name
+		if !checked {
+			spec.Label = current.Name
+		}
 	default:
 		return "", fmt.Errorf("unknown GPU inference action %q", action)
 	}
@@ -107,22 +192,29 @@ func (s *Service) Start(action, deviceID string) (string, error) {
 		return "", err
 	}
 	s.active = handle
+	// The task no longer counts as active once the scheduler has archived it.
+	go func() {
+		<-handle.Done
+		s.announce()
+	}()
 	return handle.ID, nil
 }
 
 func (s *Service) refresh(ctx context.Context, check *tasks.Progress) ([]Device, error) {
-	devices, err := s.probe(ctx)
+	report, err := s.probe(ctx)
 	if err == nil && check != nil {
 		err = check.BeginCommit()
 	}
 	if err != nil {
-		devices = nil
+		report = emptyReport()
 	}
 	s.mu.Lock()
 	s.checked = err == nil
-	s.devices = slices.Clone(devices)
+	s.checkedAt = time.Now()
+	s.report = report
 	s.mu.Unlock()
-	return devices, err
+	s.announce()
+	return report.Devices, err
 }
 
 func (s *Service) run(ctx context.Context, p *tasks.Progress, action, id string) error {
@@ -172,6 +264,9 @@ func (s *Service) run(ctx context.Context, p *tasks.Progress, action, id string)
 		if err := Remove(s.dir); err != nil {
 			return err
 		}
+		// Clearing the old runtime is visible at once: GPU loads wait for
+		// this change, and the status no longer reports an installation.
+		s.announce()
 		var downloaded, size int64
 		return Install(ctx, s.dir, device, func(done, total int64) {
 			downloaded, size = done, total

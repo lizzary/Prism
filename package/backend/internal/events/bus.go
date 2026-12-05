@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-var liveTopics = [...]string{"tasks", "models", "index", "reminder", "settings", "access", "snapshotLoading"}
+var liveTopics = [...]string{"tasks", "models", "gpuInference", "index", "reminder", "settings", "access", "snapshotLoading"}
 
 // Values passed to Publish must be immutable snapshots.
 type Event struct {

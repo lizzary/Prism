@@ -89,9 +89,3 @@ button.rowMain { cursor: pointer; }
 @media (hover: none) { .again { opacity: 1; } }
 
 .confirm { font-size: 14px; line-height: 1.65; color: var(--ink-2); }
-
-/* ------------------------------------------------------------------ GPU */
-.device { display: inline-flex; align-items: center; gap: 9px; padding: 7px 12px 7px 11px; border-radius: var(--r-2); background: var(--field); font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.device i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-4); transition: background-color var(--dur-3), box-shadow var(--dur-3); }
-.device[data-on='true'] i { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.device[data-none] { color: var(--ink-3); }

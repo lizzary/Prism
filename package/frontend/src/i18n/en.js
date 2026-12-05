@@ -62,7 +62,9 @@ export default {
     types: {
       import: 'Import', upload: 'Upload', index: 'Index', reindex: 'Re-index', export: 'Export', 'model-download': 'Model download', download: 'Download',
       snapshot: 'Create snapshot', 'snapshot-export': 'Export snapshots', 'snapshot-import': 'Import snapshots',
+      'gpu-check': 'Check graphics cards', 'gpu-install': 'Download GPU runtime', 'gpu-redownload': 'Download GPU runtime again', 'gpu-remove': 'Remove GPU runtime',
     },
+    gpuTesting: 'Testing on the graphics card',
     stages: {
       queued: 'Queued', preparing: 'Preparing', importing: 'Importing', uploading: 'Uploading', tagging: 'Tagging', embedding: 'Building image index', metadata: 'Reading metadata',
       copying: 'Copying files', connecting: 'Connecting', downloading: 'Downloading', packing: 'Packing', done: 'Done', failed: 'Failed', canceled: 'Canceled',
@@ -73,6 +75,7 @@ export default {
       import: '{files} files imported', upload: '{files} files added', index: '{files} files indexed', reindex: '{files} files processed', export: '{files} files · {size}', 'model-download': '{size} downloaded', download: '{files} files',
       snapshot: 'Saved changes to {changes} files', 'snapshot-export': '{count} snapshots · {file}', 'snapshot-import': 'Imported {added}', importSkipped: ', {skipped} already there',
       skipped: '{n} skipped', failed: '{n} failed',
+      'gpu-check': { one: '{n} usable graphics card', other: '{n} usable graphics cards' }, 'gpu-install': 'ONNX Runtime GPU {runtime} · {size}', 'gpu-remove': 'Removed',
     },
     errors: {
       modelMissing: 'No tagging model is available', imageModelMissing: 'No image index model is in use', groupMissing: 'The group no longer exists',
@@ -100,10 +103,67 @@ export default {
     conflict: 'File name conflicts', conflicts: { keep: 'Keep both', skip: 'Skip', overwrite: 'Overwrite' },
     conflictResult: { keep: 'The new file is numbered', skip: 'The new file isn’t added', overwrite: 'The new file replaces the old one' },
     downloadName: 'Download file names', downloadOriginal: 'Use original names',
-    gpu: 'GPU acceleration', gpuDesc: 'Models require a working GPU when acceleration is on', gpuNone: 'No supported graphics card found',
     indexEntry: 'Index', indexClean: 'Every file is up to date',
     statsEntry: 'Statistics', statsMeta: '{size} in the database folder · {free} free on {drive}',
     indexWaiting: { one: '{n} file waiting · last indexed {when}', other: '{n} files waiting · last indexed {when}' },
+  },
+  gpu: {
+    title: 'GPU acceleration', desc: 'Runs the tagging and image index models on an NVIDIA graphics card',
+    locked: 'Download the GPU runtime below first',
+    intro: 'Set up GPU acceleration', checkWhat: 'Prism checks the NVIDIA driver, CUDA and cuDNN, then tests each card',
+    check: 'Check graphics cards', checkAgain: 'Check again', checking: 'Checking the graphics cards', stopCheck: 'Stop the check',
+    checked: 'Checked {when}', cards: 'NVIDIA graphics cards', cardN: 'Graphics card {n}', unnamed: 'NVIDIA graphics card',
+    cuda: 'CUDA {n}', compute: 'Compute capability {v}',
+    unavailable: 'GPU acceleration isn’t available', cpu: 'The models keep running on the CPU',
+    problems: {
+      platform: 'GPU acceleration is available on Windows only',
+      driver: 'No NVIDIA graphics card or driver was found',
+      devices: 'The NVIDIA driver doesn’t report any graphics card',
+      driverOld: 'The NVIDIA driver is too old',
+      cuda: 'The CUDA libraries weren’t found',
+      cudaOld: 'CUDA 12.8 or later is needed',
+      cudnn: 'cuDNN 9 wasn’t found',
+      toolkit: 'This version of cuDNN isn’t supported',
+      compute: { one: 'The graphics card is too old for GPU acceleration', other: 'The graphics cards are too old for GPU acceleration' },
+      device: { one: 'The graphics card couldn’t be used', other: 'The graphics cards couldn’t be used' },
+    },
+    cardProblems: { compute: 'Too old for GPU acceleration', device: 'Couldn’t be used' },
+    runtime: 'ONNX Runtime GPU {v}', downloadSize: '{size} to download', onDisk: '{size} on disk',
+    downloadOn: 'Download and turn on', download: 'Download',
+    installing: 'Setting up GPU acceleration', bytes: '{done} of {total}',
+    stages: {
+      queued: 'Waiting', preparing: 'Preparing', downloading: 'Downloading ONNX Runtime GPU {v}', downloadingPlain: 'Downloading',
+      verifying: 'Testing on {name}',
+    },
+    stop: 'Stop', tooLate: 'It’s too late to stop: the runtime is being put in place',
+    inUse: 'In use', installed: 'Installed', useCard: 'Use this card',
+    redownload: 'Download again', remove: 'Remove', removing: 'Removing the GPU runtime', turnOff: 'Turn off',
+    broken: {
+      missing: 'GPU acceleration is on, but the GPU runtime isn’t downloaded yet.',
+      failing: 'GPU unavailable. Turn off GPU acceleration, or check the cards again.',
+    },
+    failed: {
+      check: 'The check couldn’t finish', preparing: 'The download couldn’t start', downloading: 'The download didn’t finish',
+      verifying: 'The card didn’t pass the test run', remove: 'The GPU runtime couldn’t be removed',
+    },
+    toast: {
+      on: 'GPU acceleration is on · {name}', ready: 'The GPU runtime is ready · {name}', again: 'Downloaded the GPU runtime again · {name}',
+      removed: 'Removed the GPU runtime', removedOff: 'Removed the GPU runtime · GPU acceleration is off',
+    },
+    confirm: {
+      redownload: {
+        title: 'Download the GPU runtime again?', action: 'Delete and download',
+        body: 'The GPU runtime is deleted first, then downloaded again for {name} ({size}). Indexing on the GPU waits until it’s back.',
+      },
+      switch: {
+        title: 'Use {name} instead?', action: 'Delete and download',
+        body: 'The GPU runtime is deleted first, then downloaded again for {name} ({size}). Indexing on the GPU waits until it’s ready.',
+      },
+      remove: {
+        title: 'Remove the GPU runtime?', action: 'Remove',
+        body: 'The GPU runtime ({size}) is deleted from the computer running Prism, and GPU acceleration turns off. You can download it again at any time.',
+      },
+    },
   },
   models: {
     noSource: 'No download URL',

@@ -8,14 +8,16 @@ This build includes the project frontend at its current integration stage.
 The Windows x64 package includes CPU inference and the media tools. New galleries
 use CPU inference by default. Model weights are installed separately.
 
-Optional NVIDIA acceleration is managed through /api/gpu-inference. Run a
-check, select a compatible device by its UUID, and submit an installation task.
-The backend selects an ONNX Runtime GPU package for the driver and existing
-cuBLAS, cuBLASLt, cuFFT and cuDNN 9 libraries visible to Prism. It downloads
-187,934,177 bytes for CUDA 12.8+ (12.x), or 206,656,242 bytes for CUDA 13.
-After a successful GPU inference check, files are installed in
-dependence/gpuInference. Enable GPU in the gallery settings to use them.
-The backend API also supports deleting or redownloading this installation.
+Optional NVIDIA acceleration is set up in Settings > Models and indexing >
+GPU acceleration (also on the Models tab of the Index page). Check the graphics
+cards, choose a usable one, and download the GPU runtime; GPU acceleration then
+turns on for the open gallery. Prism selects an ONNX Runtime GPU package for the
+driver and the existing cuBLAS, cuBLASLt, cuFFT and cuDNN 9 libraries visible to
+it, and downloads 187,934,177 bytes for CUDA 12.8+ (12.x), or 206,656,242 bytes
+for CUDA 13. When a check finds no usable card, it says why (for example, a
+missing driver or cuDNN). Files are installed in dependence/gpuInference after
+a test run on the chosen card. The same place downloads them again or removes
+them; the API is /api/gpu-inference.
 
 ONNX Runtime 1.26.0 (MIT)
 https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.26.0

@@ -1,0 +1,47 @@
+/* a graphics card in line work; data-state: idle · scan · ready · test · off; data-lit: acceleration on */
+.wrap { position: relative; display: inline-block; flex-shrink: 0; color: var(--ink-2); }
+.svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+.bracket { stroke: var(--ink-3); }
+.board { fill: var(--bg-raised); transition: stroke 380ms, fill 380ms; }
+.shroud { fill: var(--field); transition: fill 380ms; }
+.blades { stroke-width: 1.25; }
+.hub { fill: currentColor; stroke: none; transition: fill 380ms; }
+.fins { stroke: var(--ink-3); stroke-width: 1.3; }
+/* the contacts: a row of short gold fingers along the bottom edge */
+.pins { stroke: var(--ink-4); stroke-width: 2.4; stroke-linecap: butt; stroke-dasharray: 1.35 1.05; transition: stroke 380ms; }
+.halo { fill: none; stroke: none; opacity: 0; transition: opacity 600ms var(--ease-out); }
+
+.rotor { transform-box: view-box; transform-origin: 20px 15.5px; }
+
+/* nothing set up yet: the card is only drawn in outline */
+.wrap[data-state='idle'], .wrap[data-state='scan'] { color: var(--ink-3); }
+.wrap[data-state='idle'] .board, .wrap[data-state='scan'] .board { fill: none; stroke-dasharray: 2.6 2.2; }
+.wrap[data-state='idle'] .shroud, .wrap[data-state='scan'] .shroud { fill: none; }
+
+/* being checked: a band of starlight runs along the card's lines (drawn again over them, in a moving gradient) */
+.scan { fill: none; stroke-width: 1.9; }
+
+/* can't be used: faded, its fan still */
+.wrap[data-state='off'] { color: var(--ink-4); }
+.wrap[data-state='off'] .board { fill: none; }
+.wrap[data-state='off'] .bracket, .wrap[data-state='off'] .fins { stroke: var(--ink-4); }
+
+/* running Prism's test: the fan turns, the contacts warm */
+.wrap[data-state='test'] .rotor { animation: turn 0.85s linear infinite; }
+.wrap[data-state='test'] .pins { stroke: color-mix(in srgb, var(--star) 70%, var(--ink-4)); }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* acceleration on: gold contacts and hub, a soft light in the fan */
+.wrap[data-lit] .pins { stroke: var(--star); }
+.wrap[data-lit] .hub { fill: var(--star); }
+.wrap[data-lit] .shroud { fill: color-mix(in srgb, var(--star) 14%, var(--field)); }
+.wrap[data-lit] .halo { opacity: 1; stroke: color-mix(in srgb, var(--star) 55%, transparent); stroke-width: 3.2; filter: blur(1.6px); }
+/* switched on: the fan spins up, then settles */
+.wrap[data-lit] .rotor[data-spin] { animation: spinUp 1.5s cubic-bezier(0.18, 0.72, 0.16, 1) both; }
+@keyframes spinUp { from { transform: rotate(0deg); } to { transform: rotate(720deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .scan { display: none; }
+  .wrap .rotor, .wrap[data-state='test'] .rotor, .wrap[data-lit] .rotor[data-spin] { animation: none; }
+}

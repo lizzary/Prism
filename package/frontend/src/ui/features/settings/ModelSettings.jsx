@@ -1,10 +1,11 @@
 // Models and indexing: indexing files as they are uploaded, the tagging model and the image index model (the very
-// pickers of the index page), GPU acceleration — and the way to the index page itself.
+// pickers of the index page), GPU acceleration and its NVIDIA runtime — and the way to the index page itself.
 import { useIndexOverview } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { GpuSetting, ModelPicker } from '../models/ModelPicker.jsx';
+import { ModelPicker } from '../models/ModelPicker.jsx';
+import { GpuSetting } from '../gpu/GpuSetting.jsx';
 import { UploadIndexing } from '../indexing/UploadIndexing.jsx';
 import { KIND_RAY } from '../indexing/kinds.js';
 import s from './SettingsDialog.module.css';

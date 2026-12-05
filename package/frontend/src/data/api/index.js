@@ -14,6 +14,7 @@ export { search, tags } from './search.js';
 export { stats } from './stats.js';
 export { tasks, exporter } from './transfers.js';
 export { models, indexing, reminders } from './indexing.js';
+export { gpu } from './gpu.js';
 export { backup } from './backup.js';
 
 export const files = { ...fileOperations, reindex, download };

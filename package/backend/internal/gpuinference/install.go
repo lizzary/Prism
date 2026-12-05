@@ -39,9 +39,27 @@ var libraries = []string{"onnxruntime.dll", "onnxruntime_providers_shared.dll", 
 
 type receipt struct {
 	DeviceID    string           `json:"deviceId"`
+	Name        string           `json:"name,omitempty"`
 	CUDA        int              `json:"cuda"`
 	ArchiveHash string           `json:"archiveSha256"`
 	Sizes       map[string]int64 `json:"sizes"`
+}
+
+// Installation describes the accepted runtime: the adapter it was verified on,
+// the ONNX Runtime release, the size of its files on disk and of its download.
+type Installation struct {
+	DeviceID string `json:"deviceId"`
+	Name     string `json:"name"`
+	CUDA     int    `json:"cuda"`
+	Runtime  string `json:"runtime"`
+	Bytes    int64  `json:"bytes"`
+	Download int64  `json:"download"`
+}
+
+// Download is the ONNX Runtime package a CUDA toolkit major needs.
+func Download(cuda int) (version string, size int64, ok bool) {
+	dist, ok := distributions[cuda]
+	return dist.version, dist.bytes, ok
 }
 
 func installedReceipt(depDir string) (receipt, error) {
@@ -76,6 +94,20 @@ func Installed(depDir string) (deviceID string, ok bool) {
 	return r.DeviceID, err == nil
 }
 
+// installed describes the accepted installation, or nil when there is none.
+func installed(depDir string) *Installation {
+	r, err := installedReceipt(depDir)
+	if err != nil {
+		return nil
+	}
+	dist := distributions[r.CUDA]
+	in := &Installation{DeviceID: r.DeviceID, Name: r.Name, CUDA: r.CUDA, Runtime: dist.version, Download: dist.bytes}
+	for _, size := range r.Sizes {
+		in.Bytes += size
+	}
+	return in
+}
+
 // Resolve remaps the persisted UUID to the current CUDA ordinal. Reordering or
 // removing adapters must never send inference to a different card.
 func Resolve(depDir string) (string, int, error) {
@@ -83,11 +115,11 @@ func Resolve(depDir string) (string, int, error) {
 	if err != nil {
 		return "", 0, fmt.Errorf("%w: %w", ErrGPUUnavailable, err)
 	}
-	devices, err := Probe(context.Background())
+	report, err := Probe(context.Background())
 	if err != nil {
 		return "", 0, fmt.Errorf("%w: %w", ErrGPUUnavailable, err)
 	}
-	for _, d := range devices {
+	for _, d := range report.Devices {
 		if d.ID == r.DeviceID && d.CUDA == r.CUDA {
 			return filepath.Join(depDir, directory), d.Ordinal, nil
 		}
@@ -167,7 +199,7 @@ func installArchive(ctx context.Context, depDir string, device Device, dist dist
 	if err != nil {
 		return err
 	}
-	r := receipt{DeviceID: device.ID, CUDA: device.CUDA, ArchiveHash: dist.sha256, Sizes: map[string]int64{}}
+	r := receipt{DeviceID: device.ID, Name: device.Name, CUDA: device.CUDA, ArchiveHash: dist.sha256, Sizes: map[string]int64{}}
 	for _, name := range append([]string{"LICENSE", "ThirdPartyNotices.txt"}, libraries...) {
 		if err := ctx.Err(); err != nil {
 			return err

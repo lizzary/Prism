@@ -1,5 +1,5 @@
 // The bridge: React hooks and actions over the data layer. UI components import from here and nowhere else.
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../data/api/index.js';
 import { useQuery, useSuspenseQuery, useDebounced, prefetch, preloadSuspense } from './query.js';
 import { feedOf, refreshFeeds, useFeed, REFRESH_MS } from './feed.js';
@@ -272,6 +272,35 @@ export const modelActions = {
   download: api.models.download, redownload: api.models.redownload, cancel: api.models.cancel,
   /** → { ok, previous } (the model in use before, to undo) */
   use: api.models.use,
+};
+
+// ------------------------------------------------------------------ GPU acceleration (the NVIDIA runtime)
+const gpuFailing = () => api.models.getSnapshot().list.some((m) => m.inUse && m.reason === 'gpuUnavailable');
+/**
+ * Where GPU acceleration stands for this gallery (see data/domain/gpu.js: gpuSetup), with the runtime's status
+ * (data/api: gpu). → { phase, action, task, failure, broken, canTurnOn, status }
+ */
+export function useGpuSetup() {
+  const status = useLive(api.gpu);
+  const { active, last } = useSyncExternalStore(api.gpu.tasks.subscribe, api.gpu.tasks.getSnapshot);
+  const gpuOn = useSetting('gpu');
+  const failing = useSyncExternalStore(api.models.subscribe, gpuFailing);
+  return useMemo(() => ({ ...api.gpu.setup({ status, active, last, gpuOn, failing }), status }), [status, active, last, gpuOn, failing]);
+}
+export const gpuActions = {
+  /** Look for usable NVIDIA cards. → { ok, taskId } */
+  check: api.gpu.check,
+  /** Download the runtime for a checked card; this gallery's GPU acceleration turns on when it is ready. */
+  install: api.gpu.install,
+  /** Delete the runtime and download it again (for the installed card, or another usable one). */
+  redownload: api.gpu.redownload,
+  /** Delete the runtime; this gallery's GPU acceleration turns off. */
+  remove: api.gpu.remove,
+  cancel: api.gpu.cancel,
+  /** The card to offer first among the usable ones. */
+  preferredDevice: api.gpu.preferredDevice,
+  /** What a failed GPU task was doing: check · remove · preparing · downloading · verifying */
+  step: api.gpu.step,
 };
 
 // ------------------------------------------------------------------ the index (tags, image index, metadata)

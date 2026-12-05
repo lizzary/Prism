@@ -62,7 +62,9 @@ export default {
     types: {
       import: '导入文件', upload: '上传', index: '索引', reindex: '重新索引', export: '导出', 'model-download': '下载模型', download: '打包下载',
       snapshot: '创建快照', 'snapshot-export': '导出快照', 'snapshot-import': '导入快照',
+      'gpu-check': '检查显卡', 'gpu-install': '下载 GPU 运行库', 'gpu-redownload': '重新下载 GPU 运行库', 'gpu-remove': '删除 GPU 运行库',
     },
+    gpuTesting: '在显卡上测试',
     stages: {
       queued: '排队中', preparing: '准备中', importing: '导入中', uploading: '上传中', tagging: '生成标签', embedding: '建立图像索引', metadata: '读取元信息',
       copying: '复制文件', connecting: '连接中', downloading: '下载中', packing: '打包中', done: '已完成', failed: '失败', canceled: '已取消',
@@ -73,6 +75,7 @@ export default {
       import: '已导入 {files} 个文件', upload: '已添加 {files} 个文件', index: '已索引 {files} 个文件', reindex: '已处理 {files} 个文件', export: '{files} 个文件 · {size}', 'model-download': '已下载 {size}', download: '{files} 个文件',
       snapshot: '保存了 {changes} 个文件的更改', 'snapshot-export': '{count} 个快照 · {file}', 'snapshot-import': '导入了 {added} 个快照', importSkipped: '，{skipped} 个已存在',
       skipped: '已跳过 {n} 个', failed: '{n} 个失败',
+      'gpu-check': '{n} 张显卡可用', 'gpu-install': 'ONNX Runtime GPU {runtime} · {size}', 'gpu-remove': '已删除',
     },
     errors: {
       modelMissing: '没有可用的标签模型', imageModelMissing: '没有正在使用的图像索引模型', groupMissing: '分组已不存在',
@@ -100,10 +103,67 @@ export default {
     conflict: '文件名冲突处理', conflicts: { keep: '保留', skip: '跳过', overwrite: '覆盖' },
     conflictResult: { keep: '新文件自动编号', skip: '不添加新文件', overwrite: '用新文件替换旧文件' },
     downloadName: '下载文件命名', downloadOriginal: '使用原文件名',
-    gpu: 'GPU 加速', gpuDesc: '开启后，模型需要可用的显卡才能运行', gpuNone: '没有检测到可用的显卡',
     indexEntry: '索引', indexClean: '所有文件的索引都是最新的',
     statsEntry: '统计', statsMeta: '数据库文件夹占用 {size} · {drive} 盘可用 {free}',
     indexWaiting: '{n} 个文件等待索引 · 上次索引在{when}',
+  },
+  gpu: {
+    title: 'GPU 加速', desc: '在 NVIDIA 显卡上运行标签模型和图像索引模型',
+    locked: '请先在下方下载 GPU 运行库',
+    intro: '设置 GPU 加速', checkWhat: 'Prism 会检查 NVIDIA 驱动、CUDA 与 cuDNN，并在每张显卡上测试',
+    check: '检查显卡', checkAgain: '重新检查', checking: '正在检查显卡', stopCheck: '停止检查',
+    checked: '{when}检查', cards: 'NVIDIA 显卡', cardN: '显卡 {n}', unnamed: 'NVIDIA 显卡',
+    cuda: 'CUDA {n}', compute: '计算能力 {v}',
+    unavailable: '无法使用 GPU 加速', cpu: '模型将继续在 CPU 上运行',
+    problems: {
+      platform: 'GPU 加速仅支持 Windows',
+      driver: '没有找到 NVIDIA 显卡或驱动',
+      devices: 'NVIDIA 驱动没有报告任何显卡',
+      driverOld: 'NVIDIA 驱动版本过旧',
+      cuda: '没有找到 CUDA 运行库',
+      cudaOld: '需要 CUDA 12.8 或更高版本',
+      cudnn: '没有找到 cuDNN 9',
+      toolkit: '不支持当前版本的 cuDNN',
+      compute: '显卡型号过旧，无法用于 GPU 加速',
+      device: '显卡无法使用',
+    },
+    cardProblems: { compute: '型号过旧，无法用于 GPU 加速', device: '无法使用' },
+    runtime: 'ONNX Runtime GPU {v}', downloadSize: '需下载 {size}', onDisk: '占用 {size}',
+    downloadOn: '下载并开启', download: '下载',
+    installing: '正在设置 GPU 加速', bytes: '{done} / {total}',
+    stages: {
+      queued: '等待中', preparing: '准备中', downloading: '正在下载 ONNX Runtime GPU {v}', downloadingPlain: '正在下载',
+      verifying: '正在 {name} 上测试',
+    },
+    stop: '停止', tooLate: '运行库正在安装到位，已无法停止',
+    inUse: '使用中', installed: '已安装', useCard: '改用这张显卡',
+    redownload: '重新下载', remove: '删除', removing: '正在删除 GPU 运行库', turnOff: '关闭',
+    broken: {
+      missing: 'GPU 加速已开启，但还没有下载 GPU 运行库。',
+      failing: 'GPU 不可用。请关闭 GPU 加速，或重新检查显卡。',
+    },
+    failed: {
+      check: '检查没有完成', preparing: '下载没能开始', downloading: '下载没有完成',
+      verifying: '显卡没有通过测试', remove: '没能删除 GPU 运行库',
+    },
+    toast: {
+      on: '已开启 GPU 加速 · {name}', ready: 'GPU 运行库已就绪 · {name}', again: '已重新下载 GPU 运行库 · {name}',
+      removed: '已删除 GPU 运行库', removedOff: '已删除 GPU 运行库 · GPU 加速已关闭',
+    },
+    confirm: {
+      redownload: {
+        title: '重新下载 GPU 运行库', action: '删除并重新下载',
+        body: '将先删除 GPU 运行库，再为 {name} 重新下载（{size}）。下载完成前，GPU 上的索引会等待。',
+      },
+      switch: {
+        title: '改用 {name}', action: '删除并重新下载',
+        body: '将先删除 GPU 运行库，再为 {name} 重新下载（{size}）。下载完成前，GPU 上的索引会等待。',
+      },
+      remove: {
+        title: '删除 GPU 运行库', action: '删除',
+        body: '将从运行 Prism 的电脑上删除 GPU 运行库（{size}），GPU 加速随之关闭。之后可以随时重新下载。',
+      },
+    },
   },
   models: {
     noSource: '没有下载地址',

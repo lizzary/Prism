@@ -1,0 +1,167 @@
+/* GPU acceleration's body: notices, then one inset panel — a single statement, or the cards and what they lead to.
+   The panel is a container: wide enough (the index page), the cards' footing moves to their side. */
+.bench { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; }
+
+/* the switch before there is a runtime: drawn as unavailable, yet it answers — by pointing at the way to one */
+.locked { opacity: 0.45; }
+
+/* (a real border: the footing's own background would paint over an inset outline) */
+.panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--bg);
+  animation: panelIn 380ms var(--ease-out) backwards;
+}
+@keyframes panelIn { from { opacity: 0; transform: translateY(4px); } }
+
+/* ------------------------------------------------------------------ one statement: nothing set up · checking · unavailable */
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 16px 16px 14px; }
+.heroText { display: flex; flex: 1 1 220px; flex-direction: column; gap: 3px; min-width: 0; }
+.heroTitle { font-size: 14.5px; font-weight: 580; color: var(--ink); animation: fadeIn 320ms var(--ease-out) backwards; }
+.heroSub { font-size: 12.5px; line-height: 1.55; color: var(--ink-3); text-wrap: pretty; }
+.reason { font-size: 13px; font-weight: 520; text-wrap: pretty; color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
+.reason[title] { cursor: help; }
+.panel > .rows { border-top: 1px solid var(--line); }
+
+.skeletonGlyph { flex-shrink: 0; width: 56px; height: 37px; }
+.skeletonLine { width: 42%; height: 14px; }
+.skeletonShort { width: 70%; height: 11px; margin-top: 6px; }
+
+/* ------------------------------------------------------------------ the cards */
+.listHead { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
+.listTitle { font-size: 11px; font-weight: 640; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
+.listTitle:lang(zh-CN) { letter-spacing: 0.12em; }
+.checked { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); animation: fadeIn 300ms var(--ease-out) backwards; }
+.recheck { display: grid; flex-shrink: 0; place-items: center; width: 26px; height: 26px; border-radius: var(--r-2); color: var(--ink-3); transition: background-color var(--dur-1), color var(--dur-1); }
+.recheck svg { transition: transform 600ms var(--ease-out); }
+.recheck:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.recheck:hover:not(:disabled) svg { transform: rotate(180deg); }
+.recheck:disabled { opacity: 0.45; }
+/* checking again: the arrows keep turning in starlight */
+.recheck[data-turning] { opacity: 1; color: var(--star-ink); }
+.recheck[data-turning] svg { animation: turn 1.1s linear infinite; }
+
+.rows { display: flex; flex-direction: column; padding: 4px; }
+/* between cards a hairline, from where the names begin */
+.rows > li + li::before { content: ''; position: absolute; top: 0; left: 68px; right: 12px; height: 1px; background: var(--line); pointer-events: none; }
+.item { position: relative; display: flex; animation: rowIn 360ms var(--ease-out) backwards; animation-delay: calc(min(var(--i), 8) * 45ms); }
+
+/* a card: (radio) · glyph · name and what it has · where it stands */
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 12px 8px 10px;
+  border-radius: var(--r-2);
+  text-align: left;
+  transition: background-color var(--dur-2), box-shadow var(--dur-2), opacity var(--dur-3);
+}
+li.row { animation: rowIn 360ms var(--ease-out) backwards; animation-delay: calc(min(var(--i), 8) * 45ms); }
+@keyframes rowIn { from { opacity: 0; transform: translateY(3px); } }
+button.row:hover { background: var(--hover); }
+/* the chosen card: a soft frame of starlight */
+.row[data-selected] { background: color-mix(in srgb, var(--star) 8%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 48%, transparent) inset; }
+button.row[data-selected]:hover { background: color-mix(in srgb, var(--star) 11%, transparent); }
+/* (the chosen card's frame stands for the lines on either side of it) */
+.rows > li:has(> .row[data-selected])::before, .rows > li:has(> .row[data-selected]) + li::before,
+.rows > li.row[data-selected]::before, .rows > li.row[data-selected] + li::before { display: none; }
+.rows:has(> .item) > li + li::before { left: 94px; }
+/* beside cards that can be chosen, the others keep the column of glyphs (where a radio would be, nothing) */
+.rows:has(> .item) > li.row[data-off] { padding-left: 40px; }
+.row[data-dim] { opacity: 0.42; }
+.row[data-going] { opacity: 0.55; }
+.row[data-off] .name { font-weight: 500; color: var(--ink-2); }
+
+.radio { position: relative; flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--ink-4) inset; transition: box-shadow var(--dur-2); }
+.radio::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--star); transform: scale(0); transition: transform 260ms var(--ease-back); }
+.row[data-selected] .radio { box-shadow: 0 0 0 1.5px var(--star) inset; }
+.row[data-selected] .radio::after { transform: scale(1); }
+
+.text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 560; color: var(--ink); }
+.meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
+.meta[title] { cursor: help; }
+.why { flex-shrink: 1; max-width: 48%; font-size: 12.5px; text-align: right; color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
+
+.pill { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; height: 21px; padding: 0 8px; border-radius: var(--r-1); background: var(--field); font-size: 12px; font-weight: 520; white-space: nowrap; color: var(--ink-3); animation: fadeIn 300ms var(--ease-out) backwards; }
+.pill[data-on] { background: var(--ok-soft); color: var(--ok); }
+.pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* another usable card offers itself instead (on pointing at it) */
+.use {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--accent);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out), background-color var(--dur-1);
+}
+.row:hover .use, .use:focus-visible { opacity: 1; transform: none; }
+.use:hover { background: var(--accent-soft); }
+@media (hover: none) { .use { opacity: 1; transform: none; } }
+
+/* the download, along the bottom edge of the card it is for */
+.edge { position: absolute; left: 12px; right: 12px; bottom: 2px; height: 2px; }
+
+/* ------------------------------------------------------------------ what the cards lead to */
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 10px 10px 10px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-raised) 50%, var(--bg));
+}
+.package { display: flex; flex: 1; align-items: center; gap: 11px; min-width: 0; }
+.packageIcon { flex-shrink: 0; color: var(--ink-3); }
+.packageIcon[data-ok] { color: var(--ok); }
+.packageText { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.packageName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 560; color: var(--ink); }
+.packageSize { font-size: 12px; color: var(--ink-3); }
+.actions { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 2px; }
+.actions .remove:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+
+.progress { display: flex; flex: 1; flex-direction: column; gap: 9px; min-width: 0; }
+.stageLine { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.stage { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 560; color: var(--ink); animation: fadeIn 300ms var(--ease-out) backwards; }
+.bytes { display: inline-flex; flex-shrink: 0; gap: 10px; font-size: 12.5px; color: var(--ink-3); }
+.bytes b { min-width: 3.4ch; text-align: right; font-weight: 640; color: var(--ink-2); }
+.bar { height: 3px; }
+
+/* the index page gives the block its whole width: the footing stands beside the cards */
+@container (min-width: 720px) {
+  .cards { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .cards > .foot { flex-direction: column; align-items: stretch; justify-content: center; gap: 14px; padding: 18px 20px; border-top: 0; border-left: 1px solid var(--line); }
+  .cards > .foot > button { align-self: flex-start; }
+  .cards > .foot .actions { margin-left: -8px; }
+}
+
+/* ------------------------------------------------------------------ notices: GPU acceleration on but unable, a task that failed */
+.notice { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 6px 6px 6px 12px; border-radius: var(--r-2); font-size: 13px; line-height: 1.5; animation: noticeIn 320ms var(--ease-out) backwards; }
+.notice[data-tone='warn'] { background: var(--warn-soft); color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
+.notice > svg { flex-shrink: 0; }
+.noticeText { flex: 1; min-width: 0; }
+.noticeAction { flex-shrink: 0; padding: 4px 8px; border-radius: var(--r-1); font-weight: 600; white-space: nowrap; color: var(--accent); transition: background-color var(--dur-1); }
+.noticeAction:hover:not(:disabled) { background: var(--accent-soft); }
+.noticeAction:disabled { opacity: 0.5; }
+.noticeClose { color: inherit; opacity: 0.75; }
+@keyframes noticeIn { from { opacity: 0; transform: translateY(-3px); } }
+
+.confirmText { font-size: 14px; line-height: 1.65; color: var(--ink-2); }
+
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .recheck[data-turning] svg { animation: none; } }

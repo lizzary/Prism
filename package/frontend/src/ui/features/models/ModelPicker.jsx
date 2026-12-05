@@ -5,11 +5,11 @@
 // asks once; using another says so, with a way back. Settings and the index page (its Models tab, and the model names
 // on its night sky) all show these same controls.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { modelActions, settingsActions, useModels, useSettings } from '../../../bridge/index.js';
+import { modelActions, useModels } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
-import { Button, IconButton, Switch } from '../../components/controls.jsx';
+import { Button, IconButton } from '../../components/controls.jsx';
 import { Dialog, Popover, Tooltip } from '../../components/overlay.jsx';
 import { ProgressBar, ProgressRing, toast } from '../../components/feedback.jsx';
 import { Block } from '../settings/Block.jsx';
@@ -193,20 +193,5 @@ function RedownloadDialog({ model, onClose }) {
       </>}>
       {shown && <p className={s.confirm}>{t(`models.redownloadBody.${shown.kind}`, { name: shown.name, size: fmt.bytes(shown.size) })}</p>}
     </Dialog>
-  );
-}
-
-/** The detected device name and any GPU initialization failure for the models in use. */
-export function GpuSetting() {
-  const t = useT();
-  const models = useModels();
-  const { gpu } = useSettings();
-  const failed = gpu && models.list.some((m) => m.inUse && m.reason === 'gpuUnavailable');
-  return (
-    <Block icon="gpu" title={t('settings.gpu')} desc={t('settings.gpuDesc')} control={<Switch checked={gpu} label={t('settings.gpu')} onChange={(on) => settingsActions.update({ gpu: on })} />}>
-      <span className={s.device} data-on={gpu} data-none={!models.gpu || undefined}>
-        <i />{failed ? [models.gpu?.name, t('tasks.errors.gpuUnavailable')].filter(Boolean).join(' · ') : models.gpu?.name ?? t('settings.gpuNone')}
-      </span>
-    </Block>
   );
 }

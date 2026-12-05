@@ -66,16 +66,27 @@ func nativeCall(dll *windows.DLL, name string, args ...uintptr) error {
 	return nil
 }
 
+// probeError is a completed negative check, classified as in Report.Problem.
+type probeError struct {
+	code string
+	err  error
+}
+
+func (e *probeError) Error() string { return e.err.Error() }
+func (e *probeError) Unwrap() error { return e.err }
+
+func classify(code string, err error) error { return &probeError{code, err} }
+
 // The cuDNN 9 DLL has the same basename for CUDA 12 and 13. Ask the
 // actual library which toolkit it was compiled with before choosing ORT.
 func (p *probeLibraries) toolkit(driverVersion int32) (int, *windows.DLL, error) {
 	dnn, err := p.load("cudnn64_9.dll", p.dirs)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, classify("cudnn", err)
 	}
 	version, err := dnn.FindProc("cudnnGetCudartVersion")
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, classify("cudnn", err)
 	}
 	builtWith, _, _ := version.Call()
 	cuda := int(builtWith) / 1000
@@ -83,36 +94,40 @@ func (p *probeLibraries) toolkit(driverVersion int32) (int, *windows.DLL, error)
 	switch cuda {
 	case 12:
 		if driverVersion < 12000 {
-			return 0, nil, fmt.Errorf("CUDA 12 driver required (found %d)", driverVersion)
+			return 0, nil, classify("driverOld", fmt.Errorf("CUDA 12 driver required (found %d)", driverVersion))
 		}
 		cudart, err := p.load("cudart64_12.dll", p.dirs)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, classify("cuda", err)
 		}
 		var rt int32
 		if err = nativeCall(cudart, "cudaRuntimeGetVersion", uintptr(unsafe.Pointer(&rt))); err != nil {
-			return 0, nil, err
+			return 0, nil, classify("cuda", err)
 		}
 		if rt < 12080 || rt >= 13000 {
-			return 0, nil, fmt.Errorf("CUDA runtime 12.8 or later 12.x required (found %d)", rt)
+			return 0, nil, classify("cudaOld", fmt.Errorf("CUDA runtime 12.8 or later 12.x required (found %d)", rt))
 		}
 		names = []string{"cublasLt64_12.dll", "cublas64_12.dll", "cufft64_11.dll"}
 	case 13:
 		if driverVersion < 13000 {
-			return 0, nil, fmt.Errorf("CUDA 13 driver required (found %d)", driverVersion)
+			return 0, nil, classify("driverOld", fmt.Errorf("CUDA 13 driver required (found %d)", driverVersion))
 		}
 		names = []string{"cublasLt64_13.dll", "cublas64_13.dll", "cufft64_12.dll"}
 	default:
-		return 0, nil, fmt.Errorf("unsupported cuDNN toolkit version %d", builtWith)
+		return 0, nil, classify("toolkit", fmt.Errorf("unsupported cuDNN toolkit version %d", builtWith))
+	}
+	for _, name := range names {
+		if _, err := p.load(name, p.dirs); err != nil {
+			return 0, nil, classify("cuda", err)
+		}
 	}
 	// cuDNN loads these DLLs on demand. Its small entry-point DLL alone
 	// can report a version on a machine where a convolution cannot run.
-	names = append(names, "cudnn_graph64_9.dll", "cudnn_ops64_9.dll",
+	for _, name := range []string{"cudnn_graph64_9.dll", "cudnn_ops64_9.dll",
 		"cudnn_heuristic64_9.dll", "cudnn_engines_precompiled64_9.dll",
-		"cudnn_engines_runtime_compiled64_9.dll", "cudnn_cnn64_9.dll")
-	for _, name := range names {
+		"cudnn_engines_runtime_compiled64_9.dll", "cudnn_cnn64_9.dll"} {
 		if _, err := p.load(name, p.dirs); err != nil {
-			return 0, nil, err
+			return 0, nil, classify("cudnn", err)
 		}
 	}
 	return cuda, dnn, nil
@@ -132,97 +147,157 @@ func supportsCompute(cuda int, major, minor, driverVersion int32) bool {
 		(major == 9 && minor == 0) || (major == 10 && minor == 0) || major >= 12)
 }
 
-func probeDevice(driver, dnn *windows.DLL, ordinal, cuda int, driverVersion int32) (Device, error) {
-	var dev, major, minor int32
-	if err := nativeCall(driver, "cuDeviceGet", uintptr(unsafe.Pointer(&dev)), uintptr(ordinal)); err != nil {
-		return Device{}, err
-	}
-	if err := nativeCall(driver, "cuDeviceGetAttribute", uintptr(unsafe.Pointer(&major)), 75, uintptr(dev)); err != nil {
-		return Device{}, err
-	}
-	if err := nativeCall(driver, "cuDeviceGetAttribute", uintptr(unsafe.Pointer(&minor)), 76, uintptr(dev)); err != nil {
-		return Device{}, err
-	}
-	if !supportsCompute(cuda, major, minor, driverVersion) {
-		return Device{}, fmt.Errorf("CUDA %d provider does not support SM %d.%d with driver %d", cuda, major, minor, driverVersion)
-	}
-	var uuid [16]byte
-	if err := nativeCall(driver, "cuDeviceGetUuid_v2", uintptr(unsafe.Pointer(&uuid)), uintptr(dev)); err != nil {
-		return Device{}, err
+// cudaDevice is an adapter described by the driver API alone. Describing it
+// needs no context, so the check can name adapters a missing library or an
+// unsupported architecture keeps from being used.
+type cudaDevice struct {
+	handle, major, minor int32
+	device               Device
+}
+
+func describeDevice(driver *windows.DLL, ordinal int) (cudaDevice, error) {
+	d := cudaDevice{device: Device{Ordinal: ordinal}}
+	if err := nativeCall(driver, "cuDeviceGet", uintptr(unsafe.Pointer(&d.handle)), uintptr(ordinal)); err != nil {
+		return d, err
 	}
 	var name [256]byte
-	if err := nativeCall(driver, "cuDeviceGetName", uintptr(unsafe.Pointer(&name)), uintptr(len(name)), uintptr(dev)); err != nil {
-		return Device{}, err
+	if err := nativeCall(driver, "cuDeviceGetName", uintptr(unsafe.Pointer(&name)), uintptr(len(name)), uintptr(d.handle)); err != nil {
+		return d, err
 	}
+	if end := bytes.IndexByte(name[:], 0); end >= 0 {
+		d.device.Name = string(name[:end])
+	} else {
+		d.device.Name = string(name[:])
+	}
+	if err := nativeCall(driver, "cuDeviceGetAttribute", uintptr(unsafe.Pointer(&d.major)), 75, uintptr(d.handle)); err != nil {
+		return d, err
+	}
+	if err := nativeCall(driver, "cuDeviceGetAttribute", uintptr(unsafe.Pointer(&d.minor)), 76, uintptr(d.handle)); err != nil {
+		return d, err
+	}
+	d.device.Compute = fmt.Sprintf("%d.%d", d.major, d.minor)
+	// The memory size only helps the user choose an adapter; it never decides usability.
+	var memory uint64
+	if nativeCall(driver, "cuDeviceTotalMem_v2", uintptr(unsafe.Pointer(&memory)), uintptr(d.handle)) == nil {
+		d.device.Memory = int64(memory)
+	}
+	return d, nil
+}
 
-	// CUDA's current context is thread-local. Exercise cuDNN in the
-	// selected device's context and release both before moving to the next.
+// The UUID identifies the adapter across reordering, so a selection made now
+// still names the same card when the CUDA ordinals change.
+func deviceUUID(driver *windows.DLL, handle int32) (string, error) {
+	var uuid [16]byte
+	if err := nativeCall(driver, "cuDeviceGetUuid_v2", uintptr(unsafe.Pointer(&uuid)), uintptr(handle)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("GPU-%x-%x-%x-%x-%x", uuid[:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:]), nil
+}
+
+// CUDA's current context is thread-local. Exercise cuDNN in the selected
+// device's context and release both before moving to the next.
+func exerciseDevice(driver, dnn *windows.DLL, handle int32) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var gpuCtx, handle uintptr
-	if err := nativeCall(driver, "cuCtxCreate_v2", uintptr(unsafe.Pointer(&gpuCtx)), 0, uintptr(dev)); err != nil {
-		return Device{}, err
+	var gpuCtx, dnnHandle uintptr
+	if err := nativeCall(driver, "cuCtxCreate_v2", uintptr(unsafe.Pointer(&gpuCtx)), 0, uintptr(handle)); err != nil {
+		return err
 	}
 	defer nativeCall(driver, "cuCtxDestroy_v2", gpuCtx)
-	if err := nativeCall(dnn, "cudnnCreate", uintptr(unsafe.Pointer(&handle))); err != nil {
-		return Device{}, err
+	if err := nativeCall(dnn, "cudnnCreate", uintptr(unsafe.Pointer(&dnnHandle))); err != nil {
+		return err
 	}
-	if err := nativeCall(dnn, "cudnnDestroy", handle); err != nil {
-		return Device{}, err
-	}
-
-	id := fmt.Sprintf("GPU-%x-%x-%x-%x-%x", uuid[:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:])
-	return Device{ID: id, Name: string(bytes.TrimRight(name[:], "\x00")), Ordinal: ordinal, CUDA: cuda}, nil
+	return nativeCall(dnn, "cudnnDestroy", dnnHandle)
 }
 
 // ProbeLocal runs only in --probe-nvidia. Each failure is scoped to its
-// device so one inaccessible adapter does not hide usable adapters.
-func ProbeLocal(ctx context.Context) ([]Device, error) {
+// device so one inaccessible adapter does not hide usable adapters. A missing
+// driver or library completes the check with a Problem rather than an error.
+func ProbeLocal(ctx context.Context) (Report, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return Report{}, err
 	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
-		return nil, err
+		return Report{}, err
+	}
+	report := emptyReport()
+	unusable := func(code string, err error) (Report, error) {
+		report.Problem, report.Detail = code, err.Error()
+		return report, nil
 	}
 	p := probeLibraries{dirs: append([]string{system}, filepath.SplitList(os.Getenv("PATH"))...)}
 	defer p.close()
 	driver, err := p.load("nvcuda.dll", []string{system})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, err)
+		return unusable("driver", err)
 	}
 	if err = nativeCall(driver, "cuInit", 0); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, err)
+		return unusable("driver", err)
 	}
 	var count, driverVersion int32
 	if err = nativeCall(driver, "cuDeviceGetCount", uintptr(unsafe.Pointer(&count))); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, err)
+		return unusable("driver", err)
 	}
 	if count == 0 {
-		return []Device{}, nil
+		return unusable("devices", errors.New("the NVIDIA driver reports no CUDA devices"))
 	}
 	if err = nativeCall(driver, "cuDriverGetVersion", uintptr(unsafe.Pointer(&driverVersion))); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, err)
+		return unusable("driver", err)
+	}
+	var failures []error
+	reject := func(d Device, code string, err error) {
+		report.Rejected = append(report.Rejected, Rejected{
+			Ordinal: d.Ordinal, Name: d.Name, Compute: d.Compute, Memory: d.Memory, Problem: code, Detail: err.Error(),
+		})
+		failures = append(failures, fmt.Errorf("CUDA device %d: %w", d.Ordinal, err))
+	}
+	var found []cudaDevice
+	for i := range int(count) {
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
+		d, err := describeDevice(driver, i)
+		if err != nil {
+			reject(d.device, "device", err)
+			continue
+		}
+		found = append(found, d)
 	}
 	cuda, dnn, err := p.toolkit(driverVersion)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, err)
-	}
-	var devices []Device
-	var failures []error
-	for i := range int(count) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		code := "cudnn"
+		var classified *probeError
+		if errors.As(err, &classified) {
+			code = classified.code
 		}
-		device, err := probeDevice(driver, dnn, i, cuda, driverVersion)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("CUDA device %d: %w", i, err))
+		for _, d := range found {
+			reject(d.device, code, err)
+		}
+		return unusable(code, err)
+	}
+	for _, d := range found {
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
+		d.device.CUDA = cuda
+		if !supportsCompute(cuda, d.major, d.minor, driverVersion) {
+			reject(d.device, "compute", fmt.Errorf("CUDA %d provider does not support SM %d.%d with driver %d", cuda, d.major, d.minor, driverVersion))
 			continue
 		}
-		devices = append(devices, device)
+		id, err := deviceUUID(driver, d.handle)
+		if err == nil {
+			err = exerciseDevice(driver, dnn, d.handle)
+		}
+		if err != nil {
+			reject(d.device, "device", err)
+			continue
+		}
+		d.device.ID = id
+		report.Devices = append(report.Devices, d.device)
 	}
-	if len(devices) == 0 {
-		return nil, fmt.Errorf("%w: %w", ErrIncompatibleEnvironment, errors.Join(failures...))
+	if len(report.Devices) == 0 {
+		return unusable(commonProblem(report.Rejected), errors.Join(failures...))
 	}
-	return devices, nil
+	return report, nil
 }

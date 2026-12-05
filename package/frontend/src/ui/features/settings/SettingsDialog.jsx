@@ -2,7 +2,7 @@
 // the models and indexing (and the way to the index page), who may open the gallery, and MCP.
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { settingsActions, useAccess, useBackup, useModels, useSettings, useStorage } from '../../../bridge/index.js';
+import { settingsActions, useAccess, useBackup, useGpuSetup, useModels, useSettings, useStorage } from '../../../bridge/index.js';
 import { useOverlays } from '../../../app/shell.jsx';
 import { navigate, paths } from '../../../app/router.jsx';
 import { useT } from '../../../i18n/index.jsx';
@@ -66,10 +66,12 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
   // the big work surfaces open on their own: settings steps aside for them, and comes back (to this section) when they close
   const handOff = (name) => handOverlay('settings', name, {}, { section: current });
 
-  const downloading = models.list.some((m) => m.state === 'downloading');
+  const gpu = useGpuSetup();
+  const downloading = models.list.some((m) => m.state === 'downloading') || (gpu.task && gpu.action !== 'check');
   const status = {
-    // tags need a tagging model; an image index model is optional (searching with words or a picture)
-    models: downloading ? ['busy'] : models.list.some((m) => m.kind === 'tagging' && m.inUse) ? [] : ['warn'],
+    // tags need a tagging model; an image index model is optional (searching with words or a picture); GPU
+    // acceleration that is on must be able to run
+    models: downloading ? ['busy'] : models.list.some((m) => m.kind === 'tagging' && m.inUse) && !gpu.broken ? [] : ['warn'],
     access: [access.password.enabled && 'lock', (access.server.enabled || access.server.running) && 'broadcast'].filter(Boolean),
     mcp: access.mcp.enabled ? ['on'] : [],
   };

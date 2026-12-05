@@ -1,4 +1,4 @@
-import { useTasks, taskActions } from '../../../bridge/index.js';
+import { gpuActions, useTasks, taskActions } from '../../../bridge/index.js';
 import { useT } from '../../../i18n/index.jsx';
 import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
@@ -9,8 +9,12 @@ import s from './TasksPanel.module.css';
 export const TYPE_ICON = {
   import: 'import', upload: 'upload', index: 'reindex', reindex: 'reindex', export: 'export', 'model-download': 'chip', download: 'download',
   snapshot: 'snapshot', 'snapshot-export': 'export', 'snapshot-import': 'import',
+  'gpu-check': 'gpu', 'gpu-install': 'gpu', 'gpu-redownload': 'gpu', 'gpu-remove': 'gpu',
 };
 const WAITING = new Set(['preparing', 'connecting', 'scanning', 'reading']);
+const isGpu = (task) => task.type.startsWith('gpu-');
+/** Stages without a count to show: the bar runs on its own. (A new GPU runtime's test run is one of them.) */
+const waiting = (task) => WAITING.has(task.stage) || (isGpu(task) && task.stage === 'verifying');
 
 export function uploadIssues(t, entries = []) {
   const groups = new Map();
@@ -46,12 +50,14 @@ export function useTaskText() {
       return task.label ?? '';
     },
     progress: (task) => `${amount(task, task.processed)} / ${amount(task, task.total)}`,
+    stage: (task) => t(isGpu(task) && task.stage === 'verifying' ? 'tasks.gpuTesting' : `tasks.stages.${task.stage}`),
     /** A re-index runs its kinds one after another: which one, of how many. */
     step: (task) => (task.kinds?.length > 1 && task.kinds.includes(task.stage) ? `${task.kinds.indexOf(task.stage) + 1}/${task.kinds.length}` : null),
     kinds: (task) => task.kinds?.map((k) => t(`tasks.kinds.${k}`)).join(' · ') || null,
     result: (task) => {
       const r = task.result;
-      if (!r) return '';
+      // a GPU task's result is the runtime's status: it says something only when the task finished
+      if (!r || (isGpu(task) && task.state !== 'done')) return '';
       if (task.type === 'upload' || task.type === 'import') {
         return [
           t(`tasks.result.${task.type}`, { files: fmt.number(r.added) }),
@@ -67,6 +73,14 @@ export function useTaskText() {
         ...Object.entries(r.errors ?? {}).map(([kind, code]) => `${t(`tasks.kinds.${kind}`)} (${reason(code)})`),
       ].filter(Boolean).join(' · ');
       if (task.type === 'model-download') return t('tasks.result.model-download', { size: fmt.bytes(r.bytes) });
+      if (task.type === 'gpu-check') {
+        return r.available ? t('tasks.result.gpu-check', { n: fmt.number(r.devices.length), count: r.devices.length })
+          : t(`gpu.problems.${r.problem || 'device'}`, { count: Math.max(1, r.rejected?.length ?? 0) });
+      }
+      if (task.type === 'gpu-install' || task.type === 'gpu-redownload') {
+        return r.installation ? t('tasks.result.gpu-install', { runtime: r.installation.runtime, size: fmt.bytes(r.installation.download) }) : '';
+      }
+      if (task.type === 'gpu-remove') return t('tasks.result.gpu-remove');
       if (task.type === 'snapshot') return t('tasks.result.snapshot', { changes: fmt.number(r.changes) });
       if (task.type === 'snapshot-export') return t('tasks.result.snapshot-export', { count: fmt.number(r.count), file: r.file?.name ?? r.path?.split(/[\\/]/).pop() ?? '' });
       if (task.type === 'snapshot-import') return t('tasks.result.snapshot-import', { added: fmt.number(r.added) }) + (r.skipped ? t('tasks.result.importSkipped', { skipped: fmt.number(r.skipped) }) : '');
@@ -74,6 +88,7 @@ export function useTaskText() {
     },
     error: (task) => {
       const { code, status, url } = task.error;
+      if (isGpu(task)) return t(`gpu.failed.${gpuActions.step(task)}`);
       return [reason(code), status && `HTTP ${status}`, url,
         (task.type === 'upload' || task.type === 'import') &&
           uploadIssues(t, [...(task.result?.skippedFiles ?? []), ...(task.result?.failed ?? [])])].filter(Boolean).join(' · ');
@@ -111,12 +126,12 @@ export function TasksPanel() {
           <>
             <div className={s.meta}>
               <span className={s.stage}>
-                {t(`tasks.stages.${task.stage}`)}
+                {text.stage(task)}
                 {text.step(task) && <span className={`${s.step} num`}>{text.step(task)}</span>}
               </span>
-              {task.total > 0 && !WAITING.has(task.stage) && <span className="num">{text.progress(task)}</span>}
+              {task.total > 0 && !waiting(task) && <span className="num">{text.progress(task)}</span>}
             </div>
-            <ProgressBar value={task.processed} max={task.total || 1} indeterminate={WAITING.has(task.stage)} className={s.bar} />
+            <ProgressBar value={task.processed} max={task.total || 1} indeterminate={waiting(task)} className={s.bar} />
           </>
         )}
         {task.state === 'queued' && <div className={s.meta}><span>{text.kinds(task) ?? t('tasks.stages.queued')}</span><span>{t('tasks.positions', { n: task.queue })}</span></div>}

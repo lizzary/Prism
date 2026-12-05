@@ -4,6 +4,8 @@ package gpuinference
 
 import "context"
 
-func ProbeLocal(ctx context.Context) ([]Device, error) {
-	return []Device{}, ctx.Err()
+func ProbeLocal(ctx context.Context) (Report, error) {
+	report := emptyReport()
+	report.Problem = "platform"
+	return report, ctx.Err()
 }

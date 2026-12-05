@@ -55,7 +55,8 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
   const startNew = () => { setSelected(NEW); setReveal(null); };
 
   const removeKey = async (k) => {
-    await mcpActions.remove(k.id);
+    const result = await mcpActions.remove(k.id);
+    if (!result.ok) { toast(result.message, { tone: 'error' }); return; }
     dropDraft(k.id);
     const rest = (keys ?? []).filter((x) => x.id !== k.id);
     setSelected(rest[0]?.id ?? null);
@@ -64,6 +65,7 @@ export default function McpSheet({ open, onClose, nonce, handoff }) {
   const regenerate = async (k) => {
     const res = await mcpActions.regenerate(k.id);
     if (res.ok) setReveal({ id: k.id, secret: res.secret, regenerated: true });
+    else toast(res.message, { tone: 'error' });
   };
 
   return (
@@ -190,7 +192,7 @@ function KeyEditor({ isNew, k, draft, base, groups, total, endpoint, reveal, onR
     setSaving(true);
     const res = isNew ? await mcpActions.create(draft) : await mcpActions.update(k.id, draft);
     setSaving(false);
-    if (!res.ok) return;
+    if (!res.ok) { toast(res.message, { tone: 'error' }); return; }
     toast(isNew ? t('mcp.createdToast', { name: res.key.name }) : t('mcp.saved'), { tone: 'ok', icon: 'key' });
     onSaved(res.key, res.secret);
   };

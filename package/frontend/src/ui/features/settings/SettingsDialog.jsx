@@ -95,7 +95,7 @@ export default function SettingsDialog({ open, onClose, section = 'general', foc
               </li>
             ))}
           </ul>
-          <div className={s.about}>{t('settings.about', { version: '0.3.0' })}</div>
+          <div className={s.about}>{t('settings.about', { version: access.version ?? '' })}</div>
         </nav>
         <div className={s.pane}>
           <header className={s.paneHead}>
@@ -168,8 +168,9 @@ function Data({ onOpenBackup, onOpenStats }) {
   const applyDb = async (path) => {
     if (!path || path === settings.dbPath) return;
     setPicking(true);
-    await settingsActions.update({ dbPath: path });
+    const result = await settingsActions.update({ dbPath: path });
     setPicking(false);
+    if (!result.ok) { toast(result.message ?? t('settings.dbUnavailable'), { tone: 'error' }); return; }
     navigate(paths.home());
     toast(t('settings.dbSwitched'), { tone: 'ok', icon: 'database' });
   };

@@ -52,7 +52,11 @@ export function PasswordSetting({ highlight }) {
     setSaving(true);
     const res = mode === 'off' ? await accessActions.disablePassword(form.current) : await accessActions.setPassword({ current: form.current, next: form.next });
     setSaving(false);
-    if (!res.ok) { if (res.error === 'wrong') setWrong(true); return; }
+    if (!res.ok) {
+      if (res.error === 'wrong') setWrong(true);
+      else toast(res.message, { tone: 'error' });
+      return;
+    }
     toast(t(mode === 'off' ? 'password.disabled' : mode === 'change' ? 'password.changed' : 'password.enabled'), { tone: 'ok', icon: mode === 'off' ? 'unlock' : 'lock' });
     setMode(null);
   };
@@ -91,7 +95,10 @@ export function PasswordSetting({ highlight }) {
           <div className={s.metaRow}>
             <span className={s.metaText}><Icon name="check-circle" size={14} className={s.okIcon} />{t('password.since', { date: fmt.date(password.changedAt) })}</span>
             <Button variant="ghost" size="sm" icon="key" onClick={() => begin('change')}>{t('password.change')}</Button>
-            <Button variant="ghost" size="sm" icon="lock" onClick={() => accessActions.lock()}>{t('password.lockNow')}</Button>
+            <Button variant="ghost" size="sm" icon="lock" onClick={async () => {
+              const result = await accessActions.lock();
+              if (!result.ok) toast(result.message, { tone: 'error' });
+            }}>{t('password.lockNow')}</Button>
           </div>
         )}
       </Block>

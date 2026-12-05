@@ -1,11 +1,13 @@
 import { Suspense, ViewTransition, useEffect, useLayoutEffect, useState } from 'react';
-import { useAccess, usePresenceClock, useSetting } from '../bridge/index.js';
-import { I18nProvider } from '../i18n/index.jsx';
+import { settingsActions, startAccess, useAccess, useConnectionRevision, useLibraryGeneration, usePresenceClock, useSetting } from '../bridge/index.js';
+import { I18nProvider, useT } from '../i18n/index.jsx';
 import { OverlayProvider, PageMetaProvider, useOverlays } from './shell.jsx';
-import { useRoute } from './router.jsx';
+import { navigate, paths, useRoute } from './router.jsx';
 import { TopBar } from '../ui/layout/TopBar.jsx';
 import { PageErrorBoundary, PageFallback } from '../ui/layout/PageStates.jsx';
-import { Toaster } from '../ui/components/feedback.jsx';
+import { Empty, Toaster, toast } from '../ui/components/feedback.jsx';
+import { Button } from '../ui/components/controls.jsx';
+import { FolderPicker } from '../ui/features/folders/FolderPicker.jsx';
 import { Overlays } from '../ui/features/Overlays.jsx';
 import { HomePage } from '../ui/pages/home/HomePage.jsx';
 import { GroupPage } from '../ui/pages/group/GroupPage.jsx';
@@ -26,16 +28,18 @@ export function App() {
 /** The document follows the theme and language settings, and remembers them for the first paint of the next visit. */
 function DocumentSync() {
   const theme = useSetting('theme');
+  const preference = useSetting('themePreference');
   const language = useSetting('language');
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.lang = language;
     try {
-      localStorage.setItem('prism.ui.theme', theme);
+      if (preference) localStorage.setItem('prism.ui.theme', preference);
+      else localStorage.removeItem('prism.ui.theme');
       localStorage.setItem('prism.ui.lang', language);
     } catch { /* first paint falls back to the defaults */ }
-  }, [theme, language]);
+  }, [theme, preference, language]);
   return null;
 }
 
@@ -44,11 +48,36 @@ function DocumentSync() {
  * stays a moment longer to settle into the home page (`opening`), then hands over.
  */
 function Gate() {
-  const { locked } = useAccess();
+  const { locked, unavailable, startupError } = useAccess();
+  const dbPath = useSetting('dbPath');
+  const generation = useLibraryGeneration();
+  const t = useT();
   const [phase, setPhase] = useState(locked ? 'login' : 'gallery');
   if (locked && phase !== 'login') setPhase('login');
-  if (phase === 'login') return <LoginPage opening={!locked} onOpened={() => setPhase('gallery')} />;
-  return <Gallery />;
+  if (!locked && unavailable) return <Unavailable library={unavailable} />;
+  if (!locked && startupError) return <Empty title={startupError} action={<Button onClick={startAccess}>{t('common.retry')}</Button>} />;
+  if (phase === 'login') return <LoginPage opening={locked === false && !!dbPath} onOpened={() => setPhase('gallery')} />;
+  if (locked == null || !dbPath) return <PageFallback />;
+  return <Gallery key={generation} />;
+}
+
+function Unavailable({ library }) {
+  const t = useT();
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const choose = async (dbPath) => {
+    setSaving(true);
+    const result = await settingsActions.update({ dbPath });
+    setSaving(false);
+    if (result.ok) navigate(paths.home());
+    else toast(result.message ?? t('settings.dbUnavailable'), { tone: 'error' });
+  };
+  return <>
+    <Empty title={t('settings.dbUnavailable')} action={<Button icon="folder" loading={saving} onClick={() => setPicking(true)}>{t('folders.title.database')}</Button>}>
+      {library.path} {library.reason}
+    </Empty>
+    <FolderPicker open={picking} kind="database" initialPath={library.path} onPick={choose} onClose={() => setPicking(false)} />
+  </>;
 }
 
 function Gallery() {
@@ -70,9 +99,10 @@ function Gallery() {
 }
 
 function Pages({ route }) {
+  const revision = useConnectionRevision();
   useLayoutEffect(() => { window.scrollTo(0, route.scroll ?? 0); }, [route.key, route.scroll]);
   return (
-    <PageErrorBoundary resetKey={route.key}>
+    <PageErrorBoundary resetKey={route.key + ':' + revision}>
       <Suspense fallback={<PageFallback />}>
         <ViewTransition key={route.key} default="none" enter="page-in" exit="page-out">
           <main>

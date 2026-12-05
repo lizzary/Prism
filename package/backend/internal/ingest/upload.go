@@ -53,9 +53,9 @@ func (s *Service) Upload(ctx context.Context, groupID string, entries []Entry) (
 	}
 	u.ready = make(chan int, len(u.slots))
 	total := int64(len(u.slots))
-	skipped := len(m.Skipped)
+	skipped := m.Skipped
 	handle, err := s.scheduler.SubmitTracked(tasks.Spec{Type: "upload", Group: g, Session: s.session.Path, Total: total}, func(ctx context.Context, p *tasks.Progress) (any, error) {
-		result := Result{Skipped: skipped, Failed: []Rejected{}}
+		result := Result{Skipped: len(skipped), SkippedFiles: skipped, Failed: []Rejected{}}
 		defer s.batchEnded(groupID, &result)
 		err := s.processUpload(ctx, groupID, policy, u, p, &result)
 		return result, err

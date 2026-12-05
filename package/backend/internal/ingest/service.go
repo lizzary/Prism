@@ -74,10 +74,11 @@ type Manifest struct {
 	Skipped  []Rejected `json:"skipped"`
 }
 type Result struct {
-	Added       int        `json:"added"`
-	Overwritten int        `json:"overwritten"`
-	Skipped     int        `json:"skipped"`
-	Failed      []Rejected `json:"failed"`
+	Added        int        `json:"added"`
+	Overwritten  int        `json:"overwritten"`
+	Skipped      int        `json:"skipped"`
+	Failed       []Rejected `json:"failed"`
+	SkippedFiles []Rejected `json:"skippedFiles,omitempty"`
 }
 
 type inputError struct{ code, field, msg string }
@@ -186,6 +187,7 @@ func (s *Service) commit(ctx context.Context, groupID, policy string, file prepa
 	case err == nil:
 		if id == "" {
 			result.Skipped++
+			result.SkippedFiles = append(result.SkippedFiles, Rejected{e.Name, "duplicate"})
 		} else if overwritten {
 			result.Overwritten++
 		} else {

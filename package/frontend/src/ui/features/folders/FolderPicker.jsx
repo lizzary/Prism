@@ -5,13 +5,20 @@ import { useFormat } from '../../lib/format.js';
 import { Icon } from '../../icons/Icon.jsx';
 import { Button, IconButton } from '../../components/controls.jsx';
 import { Dialog } from '../../components/overlay.jsx';
-import { Spinner } from '../../components/feedback.jsx';
+import { Spinner, toast } from '../../components/feedback.jsx';
 import s from './FolderPicker.module.css';
 
 const PLACE_ICON = { desktop: 'monitor', documents: 'file', downloads: 'download', pictures: 'image' };
 const crumbsOf = (path) => {
-  const parts = path.split('\\').filter(Boolean);
-  return parts.map((name, i) => ({ name, path: i === 0 ? `${parts[0]}\\` : parts.slice(0, i + 1).join('\\') }));
+  const separator = path.startsWith('/') ? '/' : '\\';
+  const root = path.match(/^(?:[A-Z]:\\|\\\\[^\\]+\\[^\\]+\\?|\/)/i)?.[0] ?? '';
+  const crumbs = root ? [{ name: root.replace(/\\$/, ''), path: root }] : [];
+  let parent = root;
+  for (const name of path.slice(root.length).split(separator).filter(Boolean)) {
+    parent = parent.endsWith(separator) ? parent + name : parent + separator + name;
+    crumbs.push({ name, path: parent });
+  }
+  return crumbs;
 };
 
 /**
@@ -31,28 +38,39 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
   const [missing, setMissing] = useState(false);
   const [naming, setNaming] = useState(null);
   const list = useRef(null);
+  const navigation = useRef(0);
 
   const go = async (path, select = null) => {
+    const visit = ++navigation.current;
     const res = await folderActions.list(path, files ? { accept } : undefined);
+    if (visit !== navigation.current) return true;
     if (!res.ok) { setMissing(true); return false; }
     setMissing(false); setEditing(false);
-    setDir(res); setSelected(select ?? (files ? res.files[0]?.path ?? null : res.path));
+    const selectedFolder = select && res.entries.find((entry) => entry.path === select);
+    setDir(res); setSelected(files ? res.files[0]?.path ?? null : selectedFolder?.path ?? res.path);
     list.current?.scrollTo(0, 0);
     return true;
   };
 
   useEffect(() => {
     if (!open) return;
-    folderActions.roots().then(setRoots);
+    let active = true;
+    const starting = navigation.current;
+    setDir(null); setSelected(null); setMissing(false);
     // open where the current choice lives, with it selected (a file picker opens inside its folder)
     (async () => {
+      const locations = await folderActions.roots();
+      if (!active) return;
+      setRoots(locations);
+      if (starting !== navigation.current) return;
       if (initialPath && files && await go(initialPath)) return;
       if (initialPath && !files) {
-        const parent = initialPath.replace(/\\[^\\]+\\?$/, '') || initialPath;
-        if (await go(parent.length === 2 ? `${parent}\\` : parent, initialPath)) return;
+        const crumbs = crumbsOf(initialPath);
+        if (await go(crumbs.at(-2)?.path ?? initialPath, initialPath)) return;
       }
-      go('C:\\');
-    })();
+      if (active && locations.drives.length) await go(locations.drives[0].path);
+    })().catch((error) => { if (active) { setMissing(true); toast(error.message, { tone: 'error' }); } });
+    return () => { active = false; ++navigation.current; };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createFolder = async () => {
@@ -61,6 +79,7 @@ export function FolderPicker({ open, onClose, onPick, initialPath, kind = 'expor
     if (!name) return;
     const res = await folderActions.create(dir.path, name);
     if (res.ok) go(dir.path, res.path);
+    else toast(res.message, { tone: 'error' });
   };
 
   const sel = dir?.entries.find((e) => e.path === selected);

@@ -24,7 +24,8 @@ function ratioOf(w, h) {
 export function Details({ fileId }) {
   const t = useT();
   const fmt = useFormat();
-  const { data: d } = useFileDetail(fileId);
+  const { data: d, error } = useFileDetail(fileId);
+  if (error && d?.file.id !== fileId) return <div className={s.wait}>{error.message}</div>;
   if (!d) return <div className={s.wait}><Spinner size={18} /></div>;
   const f = d.file;
   return (
@@ -61,7 +62,11 @@ function ColorPick({ d }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   if (!d.config) return <span className={s.muted}>{t('details.noColors')}</span>;
-  const move = (id) => { if (id !== (d.color?.id ?? null)) fileActions.update(d.file.id, { color: id }); };
+  const move = (id) => {
+    if (id !== (d.color?.id ?? null)) {
+      fileActions.update(d.file.id, { color: id }).catch((err) => toast(err.message, { tone: 'warn' }));
+    }
+  };
   const items = [
     ...d.config.colors.map((c) => ({ key: c.id, label: c.name, swatch: c.color, checked: d.color?.id === c.id, onSelect: () => move(c.id) })),
     '-',
@@ -109,11 +114,16 @@ function Tags({ d }) {
   const save = async () => {
     const pending = text.trim() && !taken.has(norm(text)) ? [text.trim()] : [];
     setSaving(true);
-    await fileActions.update(d.file.id, { userTags: [...mine, ...pending] });
-    setSaving(false);
-    setText('');
-    setEditing(false);
-    toast(t('details.saved'), { tone: 'ok', icon: 'tag' });
+    try {
+      await fileActions.update(d.file.id, { userTags: [...mine, ...pending] });
+      setText('');
+      setEditing(false);
+      toast(t('details.saved'), { tone: 'ok', icon: 'tag' });
+    } catch (err) {
+      toast(err.message, { tone: 'warn' });
+    } finally {
+      setSaving(false);
+    }
   };
   const onKey = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); if (hi >= 0 && suggestions[hi]) add(suggestions[hi].label); else if (text.trim()) add(text); else save(); }
@@ -179,10 +189,15 @@ function Note({ d }) {
   const cancel = () => { setText(d.note ?? ''); setEditing(false); };
   const save = async () => {
     setSaving(true);
-    await fileActions.update(d.file.id, { note: text.trim() });
-    setSaving(false);
-    setEditing(false);
-    toast(t('details.saved'), { tone: 'ok', icon: 'text' });
+    try {
+      await fileActions.update(d.file.id, { note: text.trim() });
+      setEditing(false);
+      toast(t('details.saved'), { tone: 'ok', icon: 'text' });
+    } catch (err) {
+      toast(err.message, { tone: 'warn' });
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <section className={s.block}>

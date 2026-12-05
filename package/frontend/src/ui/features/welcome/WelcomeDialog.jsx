@@ -48,8 +48,9 @@ export default function WelcomeDialog({ open, onClose }) {
   };
   const finish = async (skip = false) => {
     setFinishing(true);
-    await accessActions.completeSetup(skip ? { server: false, mcp: false } : { password: choice.password ? pw.next : null, server: choice.server, mcp: choice.mcp });
+    const result = await accessActions.completeSetup(skip ? { server: false, mcp: false } : { password: choice.password ? pw.next : null, server: choice.server, mcp: choice.mcp });
     setFinishing(false);
+    if (!result.ok && result.error !== 'conflict') { toast(result.message, { tone: 'error' }); return; }
     onClose();
     if (!skip && choice.server) toast(t('server.restartOn'), { icon: 'broadcast' });
   };
@@ -57,6 +58,7 @@ export default function WelcomeDialog({ open, onClose }) {
     setKey((k) => ({ ...k, busy: true }));
     const res = await mcpActions.create({ name: key.name?.trim() || t('welcome.keyName'), scope: { groupIds: (groups ?? []).map((g) => g.id), future: true }, permissions: key.permissions });
     setKey((k) => ({ ...k, busy: false, ...(res.ok ? { state: 'made', secret: res.secret } : {}) }));
+    if (!res.ok) toast(res.message, { tone: 'error' });
   };
 
   const name = STEPS[step];

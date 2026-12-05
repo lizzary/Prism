@@ -10,6 +10,7 @@ export const REFRESH_MS = 5000;
 const feeds = new Map();
 
 function createFeed(id) {
+  const generation = api.events.generation();
   let base = null;              // the last answer
   let patches = [];             // optimistic changes whose writes have not settled
   let first = null;             // the first load: the page suspends on it
@@ -35,7 +36,7 @@ function createFeed(id) {
     timer = 0;
     if (!subs.size || resting() || busy) { dueAt = 0; return; }
     dueAt = Date.now() + left;
-    timer = setTimeout(() => refresh(), left);
+    timer = setTimeout(() => refresh().catch(() => {}), left);
   };
   const rest = () => {
     if (dueAt) left = Math.max(0, dueAt - Date.now());
@@ -45,16 +46,19 @@ function createFeed(id) {
   };
 
   /** Ask now. `force`: even if a request is under way (a write just landed, the answer in flight may predate it). */
-  async function refresh({ force = false } = {}) {
+  async function refresh({ force = false, full = false } = {}) {
     if (busy) {
       if (!force) return busy;
       await busy.catch(() => {});
+      if (busy) return refresh({ force, full });
     }
+    if (generation !== api.events.generation()) return;
     rest();
     busy = (async () => {
       publish();
       try {
-        const res = await api.groupPage.load(id, base?.rev);
+        const res = await api.groupPage.load(id, full ? undefined : base?.rev);
+        if (generation !== api.events.generation()) return;
         if (!res.unchanged) {
           if (base?.files && res.files) {
             const known = new Set(base.files.map((f) => f.id));
@@ -103,12 +107,14 @@ function createFeed(id) {
       if (!first) {
         const p = refresh().then(() => snap.data);
         // React reads status/value on the thenable, so a settled load never suspends again
-        p.then((v) => { p.status = 'fulfilled'; p.value = v; }, (e) => { p.status = 'rejected'; p.reason = e; first = null; });
+        p.then((v) => { p.status = 'fulfilled'; p.value = v; }, (e) => { p.status = 'rejected'; p.reason = e; });
         first = p;
       }
       return first;
     },
-    refresh: () => refresh({ force: true }),
+    refresh: (full = false) => refresh({ force: true, full }),
+    // A library notification during a drag is picked up by the next poll.
+    refreshOnChange() { if (!resting()) refresh({ force: true }).catch(() => {}); },
     /** Rest the clock while something on the page must not move under the pointer. → release */
     hold() {
       holds++;
@@ -144,6 +150,21 @@ export function feedOf(id) {
 export function refreshFeeds() {
   for (const f of feeds.values()) if (f.active) f.refresh().catch(() => {});
 }
+
+api.events.subscribe((topic, value) => {
+  if (topic === 'reset' || topic === 'sessionEnd') {
+    feeds.clear();
+    return;
+  }
+  if (topic !== 'library' && topic !== 'reconnect' && topic !== 'connected') return;
+  const ids = value?.groupIds;
+  for (const [id, feed] of feeds) {
+    if (topic === 'library' && ids?.length && !ids.includes(id)) continue;
+    if (!feed.active) feeds.delete(id);
+    else if (topic !== 'library') feed.refresh(true).catch(() => {});
+    else feed.refreshOnChange();
+  }
+});
 
 /**
  * → { data, clock: { cycle, interval, left (ms to the next look), counting, busy, resting }, arrived: { ids (files new in

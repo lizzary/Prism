@@ -12,6 +12,19 @@ export const TYPE_ICON = {
 };
 const WAITING = new Set(['preparing', 'connecting', 'scanning', 'reading']);
 
+export function uploadIssues(t, entries = []) {
+  const groups = new Map();
+  for (const { name, reason } of entries) {
+    if (!groups.has(reason)) groups.set(reason, []);
+    groups.get(reason).push(name);
+  }
+  return Array.from(groups, ([reason, names]) => {
+    const key = `group.uploadReasons.${reason}`;
+    const message = t(key);
+    return `${message === key ? reason : message} (${names.join(', ')})`;
+  }).join(' · ');
+}
+
 export function useTaskText() {
   const t = useT();
   const fmt = useFormat();
@@ -30,6 +43,13 @@ export function useTaskText() {
     result: (task) => {
       const r = task.result;
       if (!r) return '';
+      if (task.type === 'upload') {
+        return [
+          t('tasks.result.upload', { files: fmt.number(r.added) }),
+          r.overwritten > 0 && t('group.uploadReplaced', { n: fmt.number(r.overwritten) }),
+          uploadIssues(t, [...(r.skippedFiles ?? []), ...(r.failed ?? [])]),
+        ].filter(Boolean).join(' · ');
+      }
       if (task.type === 'export') return t('tasks.result.export', { files: fmt.number(r.files), size: fmt.bytes(r.bytes) });
       if (task.type === 'model-download') return t('tasks.result.model-download', { size: fmt.bytes(r.bytes) });
       if (task.type === 'snapshot') return t('tasks.result.snapshot', { changes: fmt.number(r.changes) });
@@ -37,7 +57,13 @@ export function useTaskText() {
       if (task.type === 'snapshot-import') return t('tasks.result.snapshot-import', { added: fmt.number(r.added) }) + (r.skipped ? t('tasks.result.importSkipped', { skipped: fmt.number(r.skipped) }) : '');
       return t(`tasks.result.${task.type}`, { files: fmt.number(r.files) });
     },
-    error: (task) => t(`tasks.errors.${task.error?.code}`),
+    error: (task) => {
+      if (task.type !== 'upload') return t(`tasks.errors.${task.error?.code}`);
+      const reason = task.error?.code;
+      const label = t(`group.uploadReasons.${reason}`);
+      return [label === `group.uploadReasons.${reason}` ? reason : label,
+        uploadIssues(t, [...(task.result?.skippedFiles ?? []), ...(task.result?.failed ?? [])])].filter(Boolean).join(' · ');
+    },
   };
 }
 

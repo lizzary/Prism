@@ -1,16 +1,22 @@
 // A small stale-while-revalidate cache between the UI and the data layer.
 // Each query names the change topics it depends on; when the data layer announces a topic, live queries refetch.
-import { use, useEffect, useReducer, useRef, useState } from 'react';
+import { use, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { events } from '../data/api/index.js';
 
 const cache = new Map();        // key → last data
 const active = new Map();       // key → Set(refetch)
+const loadingAhead = new Map();
+const isBoundary = topic => topic === 'sessionEnd' || topic === 'reset';
+const invalidates = (topic, key) => isBoundary(topic) || topic === 'reconnect' || topic === 'connected' ||
+  topic === 'language' || key.split('|', 1)[0].split(',').includes(topic);
 
 events.subscribe((topic) => {
+  for (const key of cache.keys()) if (invalidates(topic, key)) cache.delete(key);
+  for (const key of loadingAhead.keys()) if (invalidates(topic, key)) loadingAhead.delete(key);
+  // The session gate remounts the gallery at a boundary, including its active queries.
+  if (isBoundary(topic)) return;
   for (const [key, set] of active) {
-    const topics = key.split('|')[0].split(',');
-    // a new language relabels what the data layer returns, so it refreshes every live query
-    if (topic === 'language' || topics.includes(topic)) for (const fn of set) fn();
+    if (invalidates(topic, key)) for (const fn of set) fn();
   }
 });
 
@@ -30,10 +36,11 @@ export function useQuery(key, fetcher, topics = []) {
     let alive = true, seq = 0;
     const run = () => {
       const mine = ++seq;
+      const generation = events.generation();
       setState((s) => ({ data: cache.has(full) ? cache.get(full) : s.data, loading: true, error: null }));
       fetchRef.current().then(
-        (data) => { if (!alive || mine !== seq) return; cache.set(full, data); setState({ data, loading: false, error: null }); },
-        (error) => { if (!alive || mine !== seq) return; setState((s) => ({ ...s, loading: false, error })); },
+        (data) => { if (!alive || mine !== seq || generation !== events.generation()) return; cache.set(full, data); setState({ data, loading: false, error: null }); },
+        (error) => { if (!alive || mine !== seq || generation !== events.generation()) return; setState((s) => ({ ...s, loading: false, error })); },
       );
     };
     run();
@@ -48,8 +55,14 @@ export function useQuery(key, fetcher, topics = []) {
 /** Load a query into the cache ahead of time, so the view that asks for it first renders with it at once. */
 export function prefetch(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
-  if (cache.has(full) || active.has(full)) return;
-  fetcher().then((data) => { if (!cache.has(full)) cache.set(full, data); }, () => {});
+  if (cache.has(full) || active.has(full) || loadingAhead.has(full)) return;
+  const work = fetcher();
+  loadingAhead.set(full, work);
+  work.then((data) => {
+    if (loadingAhead.get(full) === work && !cache.has(full)) cache.set(full, data);
+  }, () => {}).finally(() => {
+    if (loadingAhead.get(full) === work) loadingAhead.delete(full);
+  });
 }
 
 // ------------------------------------------------------------------ suspense queries (page data)
@@ -59,21 +72,27 @@ const suspended = new Map();      // key → { status, data, error, promise, fet
 
 events.subscribe((topic) => {
   for (const [key, e] of suspended) {
-    const topics = key.split('|')[0].split(',');
-    if (topic !== 'language' && !topics.includes(topic)) continue;
-    if (!e.listeners.size) { suspended.delete(key); continue; }
-    e.fetcher().then((data) => { e.data = data; e.status = 'done'; for (const fn of e.listeners) fn(); }, () => {});
+    if (!invalidates(topic, key)) continue;
+    if (isBoundary(topic) || !e.listeners.size) { suspended.delete(key); continue; }
+    const seq = ++e.sequence;
+    e.fetcher().then(data => {
+      if (e.sequence !== seq || suspended.get(key) !== e) return;
+      e.data = data;
+      for (const fn of e.listeners) fn();
+    }, () => {});
   }
 });
 
 function suspenseEntry(full, fetcher) {
   let e = suspended.get(full);
   if (!e) {
-    e = { status: 'pending', listeners: new Set(), fetcher };
+    e = { sequence: 0, listeners: new Set(), fetcher };
+    e.subscribe = fn => { e.listeners.add(fn); return () => e.listeners.delete(fn); };
+    e.snapshot = () => e.data;
     const p = fetcher();
     // React reads status/value on the thenable, so a settled promise never suspends again
-    p.then((d) => { p.status = 'fulfilled'; p.value = d; e.status = 'done'; e.data = d; },
-      (err) => { p.status = 'rejected'; p.reason = err; e.status = 'error'; e.error = err; suspended.delete(full); });
+    p.then((d) => { p.status = 'fulfilled'; p.value = d; e.data = d; },
+      (err) => { p.status = 'rejected'; p.reason = err; });
     e.promise = p;
     suspended.set(full, e);
   }
@@ -89,16 +108,9 @@ export function preloadSuspense(key, fetcher, topics = []) {
 /** useSuspenseQuery(key, fetcher, topics) → data. Suspends until the first load; later refreshes are silent. */
 export function useSuspenseQuery(key, fetcher, topics = []) {
   const full = `${topics.join(',')}|${key}`;
-  const [, rerender] = useReducer((x) => x + 1, 0);
   const e = suspenseEntry(full, fetcher);
-  useEffect(() => {
-    const entry = suspended.get(full) ?? e;
-    if (!suspended.has(full)) suspended.set(full, entry);
-    entry.listeners.add(rerender);
-    return () => entry.listeners.delete(rerender);
-  }, [full, e]);
   use(e.promise);
-  return e.data;
+  return useSyncExternalStore(e.subscribe, e.snapshot);
 }
 
 /** Debounce a changing value (for search-as-you-type and live previews). */

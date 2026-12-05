@@ -5,6 +5,9 @@ import { useQuery, useSuspenseQuery, useDebounced, prefetch, preloadSuspense } f
 import { feedOf, refreshFeeds, useFeed, REFRESH_MS } from './feed.js';
 
 export { useDebounced, REFRESH_MS };
+export const startAccess = api.startAccess;
+export const useLibraryGeneration = () => useSyncExternalStore(api.events.subscribe, api.events.generation);
+export const useConnectionRevision = () => useSyncExternalStore(api.events.subscribe, api.events.connectionRevision);
 export const FILE_KINDS = api.FILE_KINDS;
 /** What a write elsewhere changed is on the group's page at once (instead of at its next look). */
 const thenRefresh = (fn) => async (...args) => { const r = await fn(...args); refreshFeeds(); return r; };
@@ -28,8 +31,43 @@ export const useHome = () => useSuspenseQuery(...Q.home);
 export const preloadHome = () => preloadSuspense(...Q.home);
 export const useGroupList = () => useQuery(...Q.groups);
 export const useColorGroupList = () => useQuery(...Q.colorGroups);
-/** The pictures a group's covers can be chosen from, and Prism's own picks: { pictures, auto }. */
-export const useGroupPictures = (id) => useQuery(id ? `group-pictures:${id}` : null, () => api.library.groupPictures(id), ['library']);
+/** Keep the visible prefix on a refresh. More cover candidates arrive as the existing picker scrolls. */
+export function useGroupPictures(id) {
+  const loaded = useRef({ id, count: 120 });
+  if (loaded.current.id !== id) loaded.current = { id, count: 120 };
+  const query = useQuery(id ? `group-pictures:${id}` : null, async () => {
+    // A remote edit can shift every offset. Read the displayed pages again from the beginning.
+    const limit = loaded.current.count;
+    const page = await api.library.groupPictures(id, 0, Math.min(500, limit));
+    while (page.nextCursor != null && page.pictures.length < limit) {
+      const more = await api.library.groupPictures(id, page.nextCursor, Math.min(500, limit - page.pictures.length));
+      page.pictures.push(...more.pictures);
+      page.nextCursor = more.nextCursor;
+    }
+    return page;
+  }, ['library']);
+  const first = query.data?.groupId === id ? query.data : undefined;
+  const [extra, setExtra] = useState(null);
+  const data = extra && extra.base === first ? extra.page : first;
+  const pending = useRef(null);
+  const current = useRef(data);
+  current.current = data;
+  const loadMore = async () => {
+    if (data?.nextCursor == null || pending.current === data || query.loading) return;
+    pending.current = data;
+    try {
+      const page = await api.library.groupPictures(id, data.nextCursor);
+      if (current.current !== data) return;
+      const known = new Set(data.pictures.map((f) => f.id));
+      const pictures = data.pictures.concat(page.pictures.filter((f) => !known.has(f.id)));
+      loaded.current.count = Math.max(120, pictures.length);
+      setExtra({ base: first, page: { ...page, pictures } });
+    } finally {
+      if (pending.current === data) pending.current = null;
+    }
+  };
+  return { ...query, data, loadMore };
+}
 /** A group's covers: MAX, Prism's own picks (auto) and the edits a list of covers goes through — see data/domain/covers.js. */
 export const coverRules = api.covers;
 
@@ -54,12 +92,16 @@ export const colorOrder = api.colorOrder;
  */
 export const useGroupPage = useFeed;
 /** Start loading a group's page before it is shown (one of its files is about to be opened from elsewhere). → its data */
-export const preloadGroupPage = (id) => feedOf(id).load();
+export const preloadGroupPage = async (id) => {
+  const feed = feedOf(id);
+  await feed.load();
+  return feed.getSnapshot().data;
+};
 /** Rest the page's refresh clock while a drag is under way. → release */
 export const holdGroupPage = (id) => feedOf(id).hold();
 export const refreshGroupPage = (id) => feedOf(id).refresh();
 
-const ref = (f) => ({ id: f.id, kind: f.kind, name: f.name, ext: f.ext, width: f.width, height: f.height, duration: f.duration });
+const ref = (f) => ({ id: f.id, kind: f.kind, name: f.name, ext: f.ext, width: f.width, height: f.height, duration: f.duration, v: f.v });
 const withColor = (colors, configId, colorId) => {
   const next = { ...colors };
   if (colorId) next[configId] = colorId; else delete next[configId];
@@ -310,19 +352,28 @@ export { usePresenceClock } from './presence.js';
 export const useReminder = () => useLive(api.reminders);
 export const reminderActions = { dismiss: api.reminders.dismiss };
 
-/**
- * A page setting saved optimistically: the page changes at once, the save is fire-and-forget, and the stored value
- * is only read again the next time the page loads.
- */
+/** Keep a local edit visible through the write. Following reads can then bring in edits from other devices. */
 export function useOptimisticView(stored, save) {
   const [local, setLocal] = useState(null);
-  const view = local ?? stored;
+  const remote = useRef(stored);
+  remote.current = stored;
+  const confirmed = local?.settled && local.base !== stored;
+  if (confirmed) setLocal(null);
+  const view = (confirmed ? null : local?.value) ?? stored;
   const current = useRef(view);
   current.current = view;
   const update = useCallback((patch) => {
     const next = { ...current.current, ...patch };
-    setLocal(next);
-    save(next);
+    const edit = { value: next };
+    current.current = next;
+    setLocal(edit);
+    save(next).then(
+      () => {
+        const base = remote.current;
+        setLocal((latest) => latest === edit ? { ...edit, settled: true, base } : latest);
+      },
+      () => setLocal((latest) => latest === edit ? null : latest),
+    );
   }, [save]);
   return [view, update];
 }

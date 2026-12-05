@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: 'Try again',
     cancel: 'Cancel', save: 'Save', close: 'Close', clear: 'Clear', remove: 'Remove',
     create: 'Create', edit: 'Edit', done: 'Done', open: 'Open', change: 'Change', reset: 'Reset to default', delete: 'Delete', undo: 'Undo',
     selectAll: 'Select all', selectNone: 'Select none', copy: 'Copy', copied: 'Copied', and: ', ', more: 'More',
@@ -73,6 +74,7 @@ export default {
     errors: { modelMissing: 'The tagging model isn’t downloaded', imageModelMissing: 'No image index model is in use', groupMissing: 'The group no longer exists' },
   },
   settings: {
+    dbUnavailable: 'Library unavailable',
     title: 'Settings', about: 'Prism {version}',
     sections: { general: 'General', data: 'Data and backup', files: 'Files', models: 'Models and indexing', access: 'Access and security', mcp: 'MCP' },
     language: 'Language', theme: 'Theme', light: 'Light', dark: 'Dark',
@@ -360,6 +362,12 @@ export default {
       skipped: { one: '{n} file isn’t a picture or video, so it was left out', other: '{n} files aren’t pictures or videos, so they were left out' },
     },
     uploading: { one: 'Adding {n} file to “{name}”', other: 'Adding {n} files to “{name}”' },
+    uploadReplaced: '{n} replaced',
+    uploadReasons: {
+      unsupported: 'Unsupported file type', duplicate: 'Skipped an existing name', unreadable: 'Couldn’t read file',
+      interrupted: 'Upload interrupted', diskFull: 'Insufficient disk space', groupMissing: 'Group no longer exists',
+      notFound: 'Upload no longer available', conflict: 'Upload slot unavailable', internal: 'File processing failed', invalid: 'Incomplete or invalid upload',
+    },
     saving: 'Saving {name}', packing: { one: 'Packing {n} file for download', other: 'Packing {n} files for download' },
     deleted: { one: 'Deleted {n} file', other: 'Deleted {n} files' }, deletedName: 'Deleted “{name}”', restored: 'Restored',
     moved: { one: 'Moved {n} file to “{name}”', other: 'Moved {n} files to “{name}”' },

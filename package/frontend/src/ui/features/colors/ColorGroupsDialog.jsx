@@ -110,10 +110,15 @@ export default function ColorGroupsDialog({ open, onClose, groupId, nonce, focus
 
   const save = async () => {
     setSaving(true);
-    await groupActions.saveColorConfigs(groupId, { configs, activeConfigId: cfg ? current : null });
-    setSaving(false);
-    toast(t('colorGroups.saved'), { tone: 'ok', icon: 'swatches' });
-    onClose();
+    try {
+      await groupActions.saveColorConfigs(groupId, { configs, activeConfigId: cfg ? current : null });
+      toast(t('colorGroups.saved'), { tone: 'ok', icon: 'swatches' });
+      onClose();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const counts = data?.counts ?? {};

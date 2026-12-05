@@ -116,11 +116,14 @@ function useOnScreen(ref, ids, layout) {
   return range;
 }
 
+const saveOrder = ({ ids }) => libraryActions.setGroupOrder(ids);
+
 export function GroupWall({ home }) {
   const t = useT();
   const { open } = useOverlays();
   const [view, setView] = useOptimisticView(home.view, libraryActions.saveHomeView);
-  const [order, setOrder] = useState(null);     // the order as last arranged here (saved in the background)
+  const storedOrder = useMemo(() => ({ ids: home.groups.map((group) => group.id) }), [home.groups]);
+  const [order, setOrder] = useOptimisticView(storedOrder, saveOrder);
   const [query, setQuery] = useState('');
   const [flash, setFlash] = useState(null);     // { id, always }: a group to bring into view and light up once
   const wall = useRef(null);
@@ -129,10 +132,10 @@ export function GroupWall({ home }) {
   const quiet = useRef(cameBack()).current;      // coming back is not arriving: no entrance
 
   const groups = useMemo(() => {
-    if (!order) return home.groups;
-    const at = new Map(order.map((id, i) => [id, i]));
+    if (order === storedOrder) return home.groups;
+    const at = new Map(order.ids.map((id, i) => [id, i]));
     return [...home.groups].sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1));
-  }, [home.groups, order]);
+  }, [home.groups, order, storedOrder]);
   const q = norm(query.trim());
   const shown = q ? groups.filter((g) => norm(g.name).includes(q)) : groups;
   const ids = [...shown.map((g) => g.id), ...(q ? [] : [ADD])];
@@ -146,8 +149,7 @@ export function GroupWall({ home }) {
       const next = moveTo(groups.map((g) => g.id), id, index);
       if (next.join() === groups.map((g) => g.id).join()) return;
       settle.current = { id, from };
-      setOrder(next);
-      libraryActions.setGroupOrder(next);
+      setOrder({ ids: next });
     },
   });
 

@@ -7,7 +7,7 @@ import { useT } from '../../../i18n/index.jsx';
 import { StarryNight } from '../../art/starry/StarryNight.jsx';
 import { Icon } from '../../icons/Icon.jsx';
 import { LogoMark } from '../../icons/Logo.jsx';
-import { Spinner } from '../../components/feedback.jsx';
+import { Spinner, toast } from '../../components/feedback.jsx';
 import { greetingKey, useFontReady } from '../home/HomeHero.jsx';
 import hero from '../home/HomeHero.module.css';
 import bar from '../../layout/TopBar.module.css';
@@ -37,7 +37,7 @@ export function LoginPage({ opening, onOpened }) {
     const home = routeIsHome();
     const quick = reducedMotion();
     const settle = setTimeout(() => setStage(home ? 'settle' : 'leave'), quick ? 0 : 280);
-    Promise.all([home ? preloadHome() : null, new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
+    Promise.allSettled([home ? preloadHome() : null, new Promise((r) => setTimeout(r, quick ? 0 : 1040))]).then(() => {
       if (!alive) return;
       const root = document.documentElement;
       root.dataset.arrive = '';
@@ -60,6 +60,9 @@ export function LoginPage({ opening, onOpened }) {
     setStatus('checking');
     const res = await accessActions.login(value);
     if (res.ok) { setStatus('ok'); return; }
+    if (res.error !== 'wrong' && !res.retryIn) {
+      setStatus('idle'); toast(res.message, { tone: 'error' }); return;
+    }
     setValue('');
     setShake((n) => n + 1);
     if (res.retryIn) { setRetryAt(Date.now() + res.retryIn * 1000); setStatus('wait'); } else setStatus('wrong');

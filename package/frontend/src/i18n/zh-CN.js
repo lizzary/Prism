@@ -1,5 +1,6 @@
 export default {
   common: {
+    retry: '重试',
     cancel: '取消', save: '保存', close: '关闭', clear: '清除', remove: '移除',
     create: '创建', edit: '编辑', done: '完成', open: '打开', change: '更换', reset: '恢复默认', delete: '删除', undo: '撤销',
     selectAll: '全选', selectNone: '全不选', copy: '复制', copied: '已复制', and: '、', more: '更多',
@@ -73,6 +74,7 @@ export default {
     errors: { modelMissing: '标签模型尚未下载', imageModelMissing: '没有正在使用的图像索引模型', groupMissing: '分组已不存在' },
   },
   settings: {
+    dbUnavailable: '图库不可用',
     title: '设置', about: 'Prism {version}',
     sections: { general: '常规', data: '数据与备份', files: '文件', models: '模型与索引', access: '访问与安全', mcp: 'MCP' },
     language: '语言', theme: '主题', light: '浅色', dark: '深色',
@@ -352,6 +354,12 @@ export default {
     selection: { count: '已选择 {n} 个', clear: '取消选择', all: '全选本页' },
     drop: { title: '松开以添加到「{name}」', body: '图片和视频', skipped: '{n} 个文件不是图片或视频，已略过' },
     uploading: '正在向「{name}」添加 {n} 个文件',
+    uploadReplaced: '已覆盖 {n} 个文件',
+    uploadReasons: {
+      unsupported: '不支持的文件类型', duplicate: '已略过同名文件', unreadable: '无法读取文件',
+      interrupted: '上传中断', diskFull: '磁盘空间不足', groupMissing: '分组已不存在',
+      notFound: '上传任务已失效', conflict: '上传槽位不可用', internal: '文件处理失败', invalid: '上传数据不完整或无效',
+    },
     saving: '正在保存 {name}', packing: '正在打包 {n} 个文件',
     deleted: '已删除 {n} 个文件', deletedName: '已删除「{name}」', restored: '已恢复',
     moved: '已将 {n} 个文件移到「{name}」',

@@ -25,7 +25,7 @@ export default function GroupDialog({ open, onClose, group, onCreated, onDeleted
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const { data: pics, loading } = useGroupPictures(editing && open ? group.id : null);
+  const { data: pics, loading, loadMore } = useGroupPictures(editing && open ? group.id : null);
   const shelf = useRef(null);
   const fullTimer = useRef(0);
 
@@ -73,16 +73,21 @@ export default function GroupDialog({ open, onClose, group, onCreated, onDeleted
     setTried(true);
     if (missing || saving) return;
     setSaving(true);
-    if (editing) {
-      await libraryActions.updateGroup(group.id, { name: name.trim(), coverFileIds: covers.auto ? null : covers.ids });
-      toast(t('groupEditor.saved'), { tone: 'ok' });
-    } else {
-      const created = await libraryActions.createGroup({ name: name.trim() });
-      toast(t('groupEditor.created', { name: created.name }), { tone: 'ok', icon: 'gallery-plus' });
-      onCreated?.(created);
+    try {
+      if (editing) {
+        await libraryActions.updateGroup(group.id, { name: name.trim(), coverFileIds: covers.auto ? null : covers.ids });
+        toast(t('groupEditor.saved'), { tone: 'ok' });
+      } else {
+        const created = await libraryActions.createGroup({ name: name.trim() });
+        toast(t('groupEditor.created', { name: created.name }), { tone: 'ok', icon: 'gallery-plus' });
+        onCreated?.(created);
+      }
+      onClose();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    onClose();
   };
 
   const shelfKeys = (e, id) => {
@@ -141,7 +146,11 @@ export default function GroupDialog({ open, onClose, group, onCreated, onDeleted
                 )}
                 {loading && !pics ? <div className={s.loading}><Spinner size={18} /></div>
                   : pics?.pictures.length ? (
-                    <div className={s.scroller}>
+                    <div className={s.scroller} onScroll={({ currentTarget: el }) => {
+                      if (el.scrollHeight - el.scrollTop < el.clientHeight * 2) {
+                        loadMore().catch((error) => toast(error.message, { tone: 'error' }));
+                      }
+                    }}>
                       <div className={s.pictures} role="group" aria-label={t('groupEditor.pictures')}>
                         {pics.pictures.map((p) => {
                           const k = place.get(p.id);
@@ -207,10 +216,15 @@ function DeleteGroup({ open, group, onCancel, onDeleted }) {
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     setBusy(true);
-    await libraryActions.deleteGroup(group.id);
-    setBusy(false);
-    toast(t('groupEditor.deleted', { name: group.name }), { icon: 'trash' });
-    onDeleted();
+    try {
+      await libraryActions.deleteGroup(group.id);
+      toast(t('groupEditor.deleted', { name: group.name }), { icon: 'trash' });
+      onDeleted();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open={open} onClose={onCancel} title={t('groupEditor.deleteTitle')} size="sm"

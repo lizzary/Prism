@@ -19,7 +19,7 @@ import { Menu } from '../../components/menu.jsx';
 import { Tooltip } from '../../components/overlay.jsx';
 import { CompactPager, Pagination } from '../../components/pager.jsx';
 import { NotFound } from '../../layout/PageStates.jsx';
-import { TYPE_ICON, useTaskText } from '../../features/tasks/TasksPanel.jsx';
+import { TYPE_ICON, uploadIssues, useTaskText } from '../../features/tasks/TasksPanel.jsx';
 import { Toolbar } from './Toolbar.jsx';
 import { Grid } from './Grid.jsx';
 import { SelectionBar } from './SelectionBar.jsx';
@@ -183,10 +183,25 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
   };
   const remove = async (ids) => {
     const one = ids.length === 1 ? byId.get(ids[0]) : null;
-    await groupActions.remove(id, ids);
+    let count;
+    try {
+      ({ count } = await groupActions.remove(id, ids));
+    } catch (err) {
+      toast(err.message, { tone: 'warn' });
+      return;
+    }
+    if (!count) return;
     setSelection((cur) => new Set([...cur].filter((x) => !ids.includes(x))));
-    toast(one ? t('group.deletedName', { name: `${one.name}.${one.ext}` }) : t('group.deleted', { n: fmt.number(ids.length), count: ids.length }),
-      { icon: 'trash', action: { label: t('common.undo'), onClick: () => groupActions.restore(ids).then(() => toast(t('group.restored'), { tone: 'ok' })) } });
+    const undo = async () => {
+      try {
+        const restored = await groupActions.restore(ids);
+        if (restored.count) toast(t('group.restored'), { tone: 'ok' });
+      } catch (err) {
+        toast(err.message, { tone: 'warn' });
+      }
+    };
+    toast(one ? t('group.deletedName', { name: `${one.name}.${one.ext}` }) : t('group.deleted', { n: fmt.number(count), count }),
+      { icon: 'trash', action: { label: t('common.undo'), onClick: undo } });
   };
   const editGroup = (props) => open('groupEditor', { group, onDeleted: () => navigate(paths.home()), ...props });
   /** A picture made the main cover, added to the covers or taken out of them; each can be undone. → done */
@@ -218,9 +233,15 @@ function GroupView({ id, fileId, board, data, clock, arrived, bannerRef }) {
     setAsk(null);
   };
   const upload = async (list) => {
-    const r = await groupActions.upload(id, list);
-    if (r.accepted) toast(t('group.uploading', { n: fmt.number(r.accepted), count: r.accepted, name: group.name }), { icon: 'upload' });
-    if (r.skipped) toast(t('group.drop.skipped', { n: fmt.number(r.skipped), count: r.skipped }), { tone: 'warn' });
+    try {
+      const { failed } = await groupActions.upload(id, list, ({ accepted, skipped }) => {
+        if (accepted) toast(t('group.uploading', { n: fmt.number(accepted), count: accepted, name: group.name }), { icon: 'upload' });
+        if (skipped.length) toast(uploadIssues(t, skipped), { tone: 'warn' });
+      });
+      if (failed.length) toast(uploadIssues(t, failed), { tone: 'warn' });
+    } catch (err) {
+      toast(err.message, { tone: 'warn' });
+    }
   };
 
   const menuItems = (fid) => {

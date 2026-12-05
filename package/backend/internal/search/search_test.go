@@ -24,7 +24,7 @@ func service(t testing.TB) *Service {
 			t.Error(err)
 		}
 	})
-	return New(s, gallery.New(s, nil))
+	return New(s, gallery.New(s, nil), nil, nil)
 }
 
 func write(t testing.TB, s *Service, sqlText string) {
@@ -60,20 +60,20 @@ func TestSearchRules(t *testing.T) {
 		name, text string
 		d          Domains
 		ids        []string
-		scores     []int
+		scores     []float64
 	}{
-		{"default and imported tie", "Ｓｔａｒ___ＳＫＹ", Domains{}, []string{"f1", "f3", "f2", "f4"}, []int{8, 5, 4, 2}},
-		{"tags all words", "star sky、猫", Domains{Tags: true}, []string{"f1", "f2", "f3"}, []int{12, 10, 9}},
-		{"positive and negative union", "ＳＴＡＲ__ＳＫＹ， 猫", Domains{Positive: true, Negative: true}, []string{"f4", "f1", "f2"}, []int{4, 4, 2}},
-		{"group forces tags and positive", "star sky", Domains{Groups: []string{"g1"}}, []string{"f1", "f2"}, []int{8, 4}},
-		{"color only", "star sky", Domains{ColorGroups: []string{"c1"}}, []string{"f2"}, []int{4}},
-		{"scope and global union", "star sky", Domains{Groups: []string{"g1"}, Positive: true}, []string{"f1", "f2", "f4", "f3"}, []int{8, 4, 2, 2}},
+		{"default and imported tie", "Ｓｔａｒ___ＳＫＹ", Domains{}, []string{"f1", "f3", "f2", "f4"}, []float64{8, 5, 4, 2}},
+		{"tags all words", "star sky、猫", Domains{Tags: true}, []string{"f1", "f2", "f3"}, []float64{12, 10, 9}},
+		{"positive and negative union", "ＳＴＡＲ__ＳＫＹ， 猫", Domains{Positive: true, Negative: true}, []string{"f4", "f1", "f2"}, []float64{4, 4, 2}},
+		{"group forces tags and positive", "star sky", Domains{Groups: []string{"g1"}}, []string{"f1", "f2"}, []float64{8, 4}},
+		{"color only", "star sky", Domains{ColorGroups: []string{"c1"}}, []string{"f2"}, []float64{4}},
+		{"scope and global union", "star sky", Domains{Groups: []string{"g1"}, Positive: true}, []string{"f1", "f2", "f4", "f3"}, []float64{8, 4, 2, 2}},
 		{"empty", ", ， 、 ", Domains{}, nil, nil},
 		{"hidden", "hidden", Domains{}, nil, nil},
 		{"vector only", "star sky", Domains{Semantic: true, Similar: true}, nil, nil},
 		{"no cross domain combining", "light,猫", Domains{Positive: true}, nil, nil},
 		{"literal FTS syntax", `" OR NEAR(*)`, Domains{}, nil, nil},
-		{"short CJK", "猫", Domains{Positive: true}, []string{"f4", "f2", "f1"}, []int{2, 2, 2}},
+		{"short CJK", "猫", Domains{Positive: true}, []string{"f4", "f2", "f1"}, []float64{2, 2, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := s.Query(t.Context(), Input{Text: tc.text, Domains: tc.d})
@@ -81,7 +81,7 @@ func TestSearchRules(t *testing.T) {
 				t.Fatal(err)
 			}
 			var ids []string
-			var scores []int
+			var scores []float64
 			for _, h := range res.Files {
 				ids = append(ids, h.File.ID)
 				scores = append(scores, h.Score)
@@ -197,10 +197,10 @@ func TestEachWordTakesBestTagAndStaysInDomain(t *testing.T) {
 		text    string
 		domains Domains
 		ids     []string
-		scores  []int
+		scores  []float64
 	}{
-		{"star sky", Domains{Tags: true}, []string{"f1", "f2", "f3"}, []int{6, 4, 3}},
-		{"长须猫", Domains{}, []string{"f3", "f4"}, []int{6, 2}},
+		{"star sky", Domains{Tags: true}, []string{"f1", "f2", "f3"}, []float64{6, 4, 3}},
+		{"长须猫", Domains{}, []string{"f3", "f4"}, []float64{6, 2}},
 		{"a star sky,😀", Domains{}, nil, nil}, // f3 has one word in tags and one in its prompt.
 	} {
 		got, err := s.Query(t.Context(), Input{Text: tc.text, Domains: tc.domains})

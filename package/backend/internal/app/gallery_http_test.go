@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"image"
@@ -100,7 +101,7 @@ func (c galleryClient) upload(group string, names []string, contents [][]byte, r
 		var list []struct {
 			ID     string         `json:"id"`
 			State  string         `json:"state"`
-			Result ingest.Result  `json:"result"`
+			Result jsontext.Value `json:"result"`
 			Error  *tasks.Failure `json:"error"`
 		}
 		c.request("GET", "/api/tasks", nil, 200, &list)
@@ -110,7 +111,11 @@ func (c galleryClient) upload(group string, names []string, contents [][]byte, r
 			}
 			switch job.State {
 			case "done":
-				return job.Result
+				var result ingest.Result
+				if err := json.Unmarshal(job.Result, &result); err != nil {
+					c.t.Fatal(err)
+				}
+				return result
 			case "failed", "canceled":
 				c.t.Fatalf("upload %s: %+v", job.State, job.Error)
 			}
@@ -285,7 +290,7 @@ func TestVideoUploadAndRange(t *testing.T) {
 	c := newGalleryClient(t)
 	res := *c.app.resources
 	res.Media = media.New(res.Lifetime, res.Session.Path, deps)
-	res.Ingest = ingest.New(res.Session, res.Gallery, res.Media, c.app.scheduler, c.app.bus, c.app.logger)
+	res.Ingest = ingest.New(res.Session, res.Gallery, res.Media, res.Index, c.app.scheduler, c.app.bus, c.app.logger)
 	c.app.resources = &res
 	source, err := os.ReadFile(filepath.Join("..", "..", "..", "frontend", "public", "mock", "loop.webm"))
 	if err != nil {

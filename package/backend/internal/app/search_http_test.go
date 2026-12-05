@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"net/url"
 	"testing"
@@ -67,4 +68,24 @@ func TestStageThreeSearchHTTP(t *testing.T) {
 	if result.Total != 1 || result.Files[0].File.ID != id {
 		t.Fatal(result)
 	}
+}
+
+func TestQueryImageHTTP(t *testing.T) {
+	c := newGalleryClient(t)
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 23, 9))); err != nil {
+		t.Fatal(err)
+	}
+	var pic search.Picture
+	c.request("POST", "/api/search/images?name=cat.png", raw.Bytes(), 200, &pic)
+	if pic.Name != "cat.png" || pic.Preview != "/api/search/images/"+pic.Token {
+		t.Fatal(pic)
+	}
+	preview := c.request("GET", pic.Preview, nil, 200, nil)
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(preview))
+	if err != nil || cfg.Width != 23 || cfg.Height != 9 {
+		t.Fatal(cfg, err)
+	}
+	c.request("GET", "/api/search/images/q_missing", nil, 404, nil)
+	c.request("POST", "/api/search/images", []byte("plain text"), 415, nil)
 }

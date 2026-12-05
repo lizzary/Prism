@@ -16,12 +16,14 @@ import (
 	"time"
 
 	"prism/internal/events"
+	"prism/internal/indexing"
 	"prism/internal/models"
 	"prism/internal/tasks"
 )
 
 // Application provides the process state and manages gallery lifetime during updates.
 type Application interface {
+	DismissReminder(context.Context, string, bool) (indexing.ReminderOptions, error)
 	ModelList() models.List
 	DownloadModel(context.Context, string, bool) (string, error)
 	UseModel(context.Context, string) (*string, error)
@@ -78,6 +80,7 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 		s.result(w, r, value, err)
 	})
 	mux.HandleFunc("PATCH /api/settings", s.patchSettings)
+	mux.HandleFunc("POST /api/index/reminder/{id}/dismiss", s.dismissReminder)
 	mux.HandleFunc("GET /api/events", s.stream)
 	mux.HandleFunc("GET /api/tasks", func(w http.ResponseWriter, r *http.Request) {
 		s.result(w, r, s.tasks.Snapshot(), nil)
@@ -99,6 +102,7 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 	s.mediaRoutes(business)
 	s.exportRoutes(business)
 	s.searchRoutes(business)
+	s.indexRoutes(business)
 
 	hosts := allowedHosts(lan)
 	var sequence atomic.Uint64

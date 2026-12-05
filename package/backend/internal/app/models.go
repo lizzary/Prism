@@ -101,7 +101,7 @@ func (a *application) selectModel(ctx context.Context, kind, id string) error {
 	a.values = v
 	a.syncModelSelection()
 	a.publish()
-	a.bus.Publish("index", nil)
 	a.bus.InvalidateLibrary()
-	return nil
+	a.resources.Reminders.Changed()
+	return a.resources.Index.Sync(ctx)
 }

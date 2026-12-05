@@ -36,7 +36,9 @@ var Register = sync.OnceFunc(func() {
 			if err := c.RegisterCollation("prism_nocase", compareNames); err != nil {
 				return err
 			}
-			_, err := c.Exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-8192; PRAGMA mmap_size=134217728", nil)
+			// A 100k-image KNN scan touches 293–391 MiB of vector pages.
+			// Map a large enough file window without growing SQLite's heap cache.
+			_, err := c.Exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-8192; PRAGMA mmap_size=1073741824", nil)
 			return err
 		},
 	})

@@ -8,6 +8,8 @@ import (
 
 	"prism/internal/gallery"
 	"prism/internal/library"
+	"prism/internal/models"
+	"prism/internal/tasks"
 )
 
 type Service struct {
@@ -16,10 +18,13 @@ type Service struct {
 	mu         sync.Mutex
 	version    int64
 	vocabulary []TagCount
+	models     *models.Service
+	scheduler  *tasks.Scheduler
+	pictures   queryImages
 }
 
-func New(session *library.Session, g *gallery.Service) *Service {
-	return &Service{session: session, gallery: g}
+func New(session *library.Session, g *gallery.Service, modelService *models.Service, scheduler *tasks.Scheduler) *Service {
+	return &Service{session: session, gallery: g, models: modelService, scheduler: scheduler, pictures: queryImages{entries: make(map[string]*queryImage)}}
 }
 
 type TagCount struct {

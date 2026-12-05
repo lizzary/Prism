@@ -125,6 +125,8 @@ func (a *application) apply(ctx context.Context, patch []byte) error {
 		a.models.Unload()
 	}
 	a.values = values
+	a.gpu.Store(values.GPU)
+	a.resources.Reminders.Changed()
 	if oldLanguage != values.Language {
 		a.bus.Publish("language", nil)
 	}
@@ -140,12 +142,14 @@ func (a *application) closeGallery(ctx context.Context) error {
 		return nil
 	}
 	a.endResources()
+	a.indexWorkers.Wait()
 	<-a.maintenanceDone
 	a.requests.Wait()
 	if err := a.scheduler.CancelSession(ctx, a.session.Path); err != nil {
 		return err
 	}
 	a.resources.Ingest.Wait()
+	a.resources.Index.Close()
 	if a.models != nil {
 		a.models.Unload()
 		a.models.SetSelection("", "")

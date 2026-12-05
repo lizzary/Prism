@@ -15,6 +15,7 @@ import (
 
 	"prism/internal/events"
 	"prism/internal/gallery"
+	"prism/internal/indexing"
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/settings"
@@ -38,12 +39,18 @@ func fixture(t *testing.T) (*Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := New(session, g, media.New(t.Context(), session.Path, ""), sched, bus, log)
+	m := media.New(t.Context(), session.Path, "")
+	index, err := indexing.New(t.Context(), session, g, m, nil, sched, bus, 1, func() bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(session, g, m, index, sched, bus, log)
 	t.Cleanup(func() {
 		if err := sched.Shutdown(context.Background()); err != nil {
 			t.Error(err)
 		}
 		svc.Wait()
+		index.Close()
 		if err := session.Close(context.Background()); err != nil {
 			t.Error(err)
 		}

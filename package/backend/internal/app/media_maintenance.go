@@ -8,6 +8,7 @@ import (
 
 	"prism/internal/gallery"
 	"prism/internal/httpapi"
+	"prism/internal/indexing/vector"
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/tasks"
@@ -67,6 +68,11 @@ func maintainMedia(ctx context.Context, session *library.Session, g *gallery.Ser
 		err = m.Prune(ctx, refs)
 	} else {
 		_ = m.Prune(ctx, nil)
+	}
+	if err == nil {
+		err = g.WithUndoHashes(ctx, func(hashes []string) error {
+			return session.Store.Write(ctx, func(tx *sql.Tx) error { return vector.Prune(ctx, tx, hashes) })
+		})
 	}
 	release()
 	if err != nil {

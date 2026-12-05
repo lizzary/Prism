@@ -16,6 +16,7 @@ import (
 	"prism/internal/exporting"
 	"prism/internal/gallery"
 	"prism/internal/httpapi"
+	"prism/internal/indexing"
 	"prism/internal/ingest"
 	"prism/internal/library"
 	"prism/internal/media"
@@ -39,6 +40,8 @@ type application struct {
 	resources       *httpapi.Resources
 	endResources    context.CancelFunc
 	maintenanceDone <-chan struct{}
+	indexWorkers    sync.WaitGroup
+	gpu             atomic.Bool
 	requests        sync.WaitGroup
 	stopCount       context.CancelFunc
 	countDone       chan struct{}
@@ -213,6 +216,8 @@ func (a *application) problem(path string, err error) {
 	})
 	a.logger.Warn("Gallery unavailable", "module", "library", "path", path, "error", err)
 	a.bus.Publish("settings", nil)
+	a.bus.Publish("index", nil)
+	a.bus.Publish("reminder", nil)
 }
 
 type mergedSettings struct {
@@ -299,17 +304,42 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 	}
 	lifetime, cancel := context.WithCancel(a.ctx)
 	m := media.New(lifetime, session.Path, filepath.Join(a.home, "dependence"))
+	if a.models != nil {
+		a.models.SetSelection(selectedID(values.Models.Tagging), selectedID(values.Models.Embedding))
+	}
+	a.gpu.Store(values.GPU)
+	idx, err := indexing.New(ctx, session, g, m, a.models, a.scheduler, a.bus, tasks.Parallelism(a.cfg.Performance.Parallelism), a.gpu.Load)
+	if err != nil {
+		cancel()
+		return errors.Join(err, g.CloseFiles(), session.Close(context.WithoutCancel(ctx)))
+	}
+	reminders, err := indexing.NewReminders(ctx, session, a.bus, a.scheduler, func(ctx context.Context) (int, error) {
+		if err := idx.Sync(ctx); err != nil {
+			return 0, err
+		}
+		return idx.WaitingCount(), nil
+	}, func(ctx context.Context) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		run, err := idx.Run("", "auto")
+		return run.FileCount, err
+	}, a.logger)
+	if err != nil {
+		cancel()
+		idx.Close()
+		return errors.Join(err, g.CloseFiles(), session.Close(context.WithoutCancel(ctx)))
+	}
 	a.resources = &httpapi.Resources{
 		Session: session, Gallery: g, Media: m, Lifetime: lifetime,
-		Ingest: ingest.New(session, g, m, a.scheduler, a.bus, a.logger),
-		Search: search.New(session, g), Jobs: exporting.NewJobs(session, a.scheduler, g),
+		Index: idx, Reminders: reminders,
+		Ingest: ingest.New(session, g, m, idx, a.scheduler, a.bus, a.logger),
+		Search: search.New(session, g, a.models, a.scheduler), Jobs: exporting.NewJobs(session, a.scheduler, g),
 	}
 	a.endResources = cancel
 	a.maintenanceDone = startMediaMaintenance(a.resources, a.scheduler, a.logger)
 	a.session, a.values = session, values
-	if a.models != nil {
-		a.syncModelSelection()
-	}
+	a.startIndexWorkers(a.resources)
 	a.update(func(s *tui.Snapshot) { s.Library = tui.Library{Path: session.Path, Size: -1} })
 	a.logger.Info("Opened gallery", "module", "library", "path", session.Path)
 	return nil

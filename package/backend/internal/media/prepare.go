@@ -35,11 +35,22 @@ type Metadata struct {
 }
 
 func (s *Service) Prepare(ctx context.Context, path string, fallback time.Time) (Metadata, error) {
+	return s.PrepareFile(ctx, path, fallback, true)
+}
+
+// PrepareFile always builds display metadata and previews. Read the optional
+// PNG workflow only when a full metadata index is requested.
+func (s *Service) PrepareFile(ctx context.Context, path string, fallback time.Time, full bool) (Metadata, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return Metadata{}, err
 	}
 	defer f.Close()
+	return s.PrepareOpened(ctx, f, fallback, full)
+}
+
+// PrepareOpened reads the same file revision the caller opened under the gallery lock.
+func (s *Service) PrepareOpened(ctx context.Context, f *os.File, fallback time.Time, full bool) (Metadata, error) {
 	stat, err := f.Stat()
 	if err != nil {
 		return Metadata{}, err
@@ -53,7 +64,10 @@ func (s *Service) Prepare(ctx context.Context, path string, fallback time.Time) 
 		s.protected[hash] = true
 	}
 	s.bytesMu.Unlock()
-	meta, err := s.prepare(ctx, f, path, stat.Size(), hash)
+	meta, err := s.prepare(ctx, f, f.Name(), stat.Size(), hash)
+	if err == nil && full && meta.Ext == "png" {
+		meta.Comfy, _, _ = readPNGMetadata(f, stat.Size(), true)
+	}
 	if meta.CreatedAt.IsZero() {
 		meta.CreatedAt = fallback
 		if meta.CreatedAt.IsZero() {
@@ -75,67 +89,10 @@ func (s *Service) prepare(ctx context.Context, f *os.File, path string, size int
 		var picture image.Image
 		alpha := false
 		if err == nil {
-			if !validDimensions(config.Width, config.Height) {
-				return nil, fmt.Errorf("%w: invalid image dimensions", ErrUnreadable)
-			}
-			m.Ext = format
-			var meta *io.SectionReader
-			switch format {
-			case "png":
-				var raw []byte
-				m.Comfy, raw, alpha = readPNGMetadata(f, size)
-				if len(raw) > 0 {
-					meta = io.NewSectionReader(bytes.NewReader(raw), 0, int64(len(raw)))
-				}
-			case "jpeg":
-				m.Ext = "jpg"
-				meta = jpegEXIF(f, size)
-			case "tiff":
-				meta = io.NewSectionReader(f, 0, size)
-			case "webp":
-				var raw []byte
-				raw, alpha = webpFlags(f, size)
-				if len(raw) > 0 {
-					meta = io.NewSectionReader(bytes.NewReader(raw), 0, int64(len(raw)))
-				}
-			case "bmp":
-				var dib [16]byte
-				if _, err := f.ReadAt(dib[:], 14); err == nil {
-					alpha = binary.LittleEndian.Uint32(dib[:4]) > 40 && binary.LittleEndian.Uint16(dib[14:16]) == 32
-				}
-			}
-			orientation, date := exifInfo(meta)
-			m.CreatedAt = date
-			picture, _, err = image.Decode(section())
+			picture, alpha, err = decodeStill(f, size, config, format, &m)
 			if err != nil {
-				return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+				return nil, err
 			}
-			if !alpha {
-				switch pix := picture.(type) {
-				case *image.NRGBA, *image.NRGBA64:
-					alpha = format == "tiff"
-				case *image.RGBA:
-					alpha = format == "tiff" && !pix.Opaque()
-				case *image.RGBA64:
-					alpha = format == "tiff" && !pix.Opaque()
-				case *image.Paletted:
-					for _, c := range pix.Palette {
-						_, _, _, a := c.RGBA()
-						if a < 65535 {
-							alpha = true
-							break
-						}
-					}
-				}
-			}
-			if format == "gif" && picture.Bounds() != image.Rect(0, 0, config.Width, config.Height) {
-				canvas := image.NewRGBA(image.Rect(0, 0, config.Width, config.Height))
-				draw.Draw(canvas, picture.Bounds(), picture, picture.Bounds().Min, draw.Src)
-				picture = canvas
-				alpha = true
-			}
-			picture = oriented(picture, orientation)
-			m.Width, m.Height = picture.Bounds().Dx(), picture.Bounds().Dy()
 		} else {
 			var header [512]byte
 			n, _ := f.ReadAt(header[:], 0)
@@ -165,6 +122,87 @@ func (s *Service) prepare(ctx context.Context, f *os.File, path string, size int
 		return Metadata{}, err
 	}
 	return value.(Metadata), nil
+}
+
+// DecodeStill uses the same dimension checks, frame selection and EXIF rotation
+// for a search picture as for an image entering the library.
+func DecodeStill(f *os.File, size int64) (image.Image, error) {
+	cfg, format, err := image.DecodeConfig(io.NewSectionReader(f, 0, size))
+	if errors.Is(err, image.ErrFormat) {
+		return nil, ErrUnsupported
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	pic, _, err := decodeStill(f, size, cfg, format, &Metadata{})
+	return pic, err
+}
+func decodeStill(f *os.File, size int64, config image.Config, format string, m *Metadata) (image.Image, bool, error) {
+	var picture image.Image
+	var err error
+	alpha := false
+	if !validDimensions(config.Width, config.Height) {
+		return nil, false, fmt.Errorf("%w: invalid image dimensions", ErrUnreadable)
+	}
+	m.Ext = format
+	var meta *io.SectionReader
+	switch format {
+	case "png":
+		var raw []byte
+		_, raw, alpha = readPNGMetadata(f, size, false)
+		if len(raw) > 0 {
+			meta = io.NewSectionReader(bytes.NewReader(raw), 0, int64(len(raw)))
+		}
+	case "jpeg":
+		m.Ext = "jpg"
+		meta = jpegEXIF(f, size)
+	case "tiff":
+		meta = io.NewSectionReader(f, 0, size)
+	case "webp":
+		var raw []byte
+		raw, alpha = webpFlags(f, size)
+		if len(raw) > 0 {
+			meta = io.NewSectionReader(bytes.NewReader(raw), 0, int64(len(raw)))
+		}
+	case "bmp":
+		var dib [16]byte
+		if _, err := f.ReadAt(dib[:], 14); err == nil {
+			alpha = binary.LittleEndian.Uint32(dib[:4]) > 40 && binary.LittleEndian.Uint16(dib[14:16]) == 32
+		}
+	}
+	orientation, date := exifInfo(meta)
+	m.CreatedAt = date
+	picture, _, err = image.Decode(io.NewSectionReader(f, 0, size))
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	if !alpha {
+		switch pix := picture.(type) {
+		case *image.NRGBA, *image.NRGBA64:
+			alpha = format == "tiff"
+		case *image.RGBA:
+			alpha = format == "tiff" && !pix.Opaque()
+		case *image.RGBA64:
+			alpha = format == "tiff" && !pix.Opaque()
+		case *image.Paletted:
+			for _, c := range pix.Palette {
+				_, _, _, a := c.RGBA()
+				if a < 65535 {
+					alpha = true
+					break
+				}
+			}
+		}
+	}
+	if format == "gif" && picture.Bounds() != image.Rect(0, 0, config.Width, config.Height) {
+		canvas := image.NewRGBA(image.Rect(0, 0, config.Width, config.Height))
+		draw.Draw(canvas, picture.Bounds(), picture, picture.Bounds().Min, draw.Src)
+		picture = canvas
+		alpha = true
+	}
+	picture = oriented(picture, orientation)
+	m.Width, m.Height = picture.Bounds().Dx(), picture.Bounds().Dy()
+	return picture, alpha, nil
 }
 
 func validDimensions(w, h int) bool {

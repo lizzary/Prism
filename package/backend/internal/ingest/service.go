@@ -3,18 +3,21 @@ package ingest
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"prism/internal/events"
 	"prism/internal/gallery"
+	"prism/internal/indexing"
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/platform"
@@ -26,6 +29,7 @@ type Service struct {
 	session   *library.Session
 	gallery   *gallery.Service
 	media     *media.Service
+	index     *indexing.Service
 	scheduler *tasks.Scheduler
 	bus       *events.Bus
 	log       *slog.Logger
@@ -38,8 +42,8 @@ type Service struct {
 	monitors sync.WaitGroup
 }
 
-func New(session *library.Session, g *gallery.Service, m *media.Service, scheduler *tasks.Scheduler, bus *events.Bus, log *slog.Logger) *Service {
-	return &Service{session: session, gallery: g, media: m, scheduler: scheduler, bus: bus, log: log, idle: 2 * time.Minute, available: freeBytes, uploads: make(map[string]*upload)}
+func New(session *library.Session, g *gallery.Service, m *media.Service, index *indexing.Service, scheduler *tasks.Scheduler, bus *events.Bus, log *slog.Logger) *Service {
+	return &Service{session: session, gallery: g, media: m, index: index, scheduler: scheduler, bus: bus, log: log, idle: 2 * time.Minute, available: freeBytes, uploads: make(map[string]*upload)}
 }
 
 func (s *Service) batchEnded(group string, result *Result) {
@@ -116,17 +120,42 @@ func (s *Service) process(ctx context.Context, groupID, policy, path string, e E
 		if err != nil {
 			return err
 		}
-		defer release()
-		// Once started, finish this file at a consistent boundary.
-		unit := context.WithoutCancel(ctx)
-		if err := s.gallery.Exists(unit, groupID); err != nil {
-			return err
-		}
-		meta, err := s.media.Prepare(unit, path, e.ModifiedAt)
+		opts, err := settings.Get(ctx, s.session)
+		release()
 		if err != nil {
 			return err
 		}
-		id, overwritten, err = s.gallery.CommitFile(unit, groupID, e.Name, path, policy, meta)
+		upload := opts.Indexing.Upload
+		full := upload.On && slices.Contains(upload.Kinds, "metadata")
+		meta, err := s.media.PrepareFile(ctx, path, e.ModifiedAt, full)
+		if err != nil {
+			return err
+		}
+		var write func(context.Context, *sql.Tx, int64) error
+		if upload.On {
+			if policy == "skip" {
+				release, err := s.session.Shared(ctx)
+				if err != nil {
+					return err
+				}
+				skip, err := s.gallery.ShouldSkip(ctx, groupID, e.Name, meta.Ext)
+				release()
+				if err != nil || skip {
+					return err
+				}
+			}
+			write, err = s.index.PrepareUpload(ctx, path, meta, upload.Kinds)
+			if err != nil {
+				return err
+			}
+		}
+		release, err = s.session.Shared(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		// Once placement starts, finish this file at a consistent boundary.
+		id, overwritten, err = s.gallery.CommitIndexedFile(context.WithoutCancel(ctx), groupID, e.Name, path, policy, meta, full, write)
 		return err
 	})
 	var coded interface{ Code() string }

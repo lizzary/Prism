@@ -257,7 +257,7 @@ func (s *Service) finish(id string, job *downloading) {
 
 func (s *Service) invalidateSelectedLocked(spec Spec) {
 	if s.selection[spec.Kind] == spec.ID {
-		s.opts.Bus.Publish("index", nil)
+		s.opts.Bus.Emit(events.DomainEvent{Kind: "modelChanged"})
 		s.opts.Bus.InvalidateLibrary()
 	}
 }

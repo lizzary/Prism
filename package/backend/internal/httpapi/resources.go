@@ -10,6 +10,7 @@ import (
 
 	"prism/internal/exporting"
 	"prism/internal/gallery"
+	"prism/internal/indexing"
 	"prism/internal/ingest"
 	"prism/internal/library"
 	"prism/internal/media"
@@ -19,13 +20,15 @@ import (
 // Resources live for one open gallery. Each HTTP request leases the bundle
 // until its response completes, independently of the shorter database gate.
 type Resources struct {
-	Session  *library.Session
-	Gallery  *gallery.Service
-	Media    *media.Service
-	Ingest   *ingest.Service
-	Search   *search.Service
-	Jobs     *exporting.Jobs
-	Lifetime context.Context
+	Session   *library.Session
+	Gallery   *gallery.Service
+	Media     *media.Service
+	Ingest    *ingest.Service
+	Index     *indexing.Service
+	Reminders *indexing.Reminders
+	Search    *search.Service
+	Jobs      *exporting.Jobs
+	Lifetime  context.Context
 }
 type resourceKey struct{}
 type bodyKey struct{}

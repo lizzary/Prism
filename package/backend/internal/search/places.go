@@ -171,6 +171,7 @@ func (s *Service) Find(ctx context.Context, id, text string) (Board, error) {
 		if err != nil {
 			return err
 		}
+		q.combine()
 		query := "WITH " + strings.Join(q.ctes, ",") + ` SELECT f.id,sum(field) FROM matches m JOIN files f USING(seq) GROUP BY f.seq`
 		return each(ctx, tx, query, q.args, func(rows *sql.Rows) error {
 			var file BoardFile

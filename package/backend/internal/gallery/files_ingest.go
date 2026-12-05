@@ -114,10 +114,33 @@ func updateFTS(ctx context.Context, tx *sql.Tx, seq int64) error {
 	return err
 }
 
+// ShouldSkip checks the same database and on-disk names as final placement.
+// CommitIndexedFile checks again after inference to account for concurrent edits.
+func (g *Service) ShouldSkip(ctx context.Context, group, name, ext string) (bool, error) {
+	root, err := os.OpenRoot(g.session.Path)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	var dest destination
+	err = g.session.Store.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		dest, err = g.destination(ctx, tx, root, group, name, ext, "skip")
+		return err
+	})
+	return dest.stored == "", err
+}
+
 // CommitFile stages bytes before changing SQLite. Recover finalizes a committed
 // partial file even if the process stopped between COMMIT and the rename.
 // An empty ID signals a skipped file. The boolean reports replacement of an existing database row.
 func (g *Service) CommitFile(ctx context.Context, group, name, source, policy string, m media.Metadata) (string, bool, error) {
+	return g.CommitIndexedFile(ctx, group, name, source, policy, m, true, nil)
+}
+
+// CommitIndexedFile makes the file and its prepared index results visible in
+// one transaction. Inference must finish before entering this method.
+func (g *Service) CommitIndexedFile(ctx context.Context, group, name, source, policy string, m media.Metadata, fullMetadata bool, write func(context.Context, *sql.Tx, int64) error) (string, bool, error) {
 	if policy != "keep" && policy != "skip" && policy != "overwrite" {
 		return "", false, invalid("conflict")
 	}
@@ -161,17 +184,22 @@ func (g *Service) CommitFile(ctx context.Context, group, name, source, policy st
 				return err
 			}
 		} else {
+			// A byte-identical replacement keeps a previously built workflow
+			// when this upload only requests the basic file information.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM file_comfy WHERE file_seq IN
+				(SELECT seq FROM files WHERE id=? AND (content_hash<>? OR ?))`, id, m.Hash, fullMetadata); err != nil {
+				return err
+			}
 			const q = `UPDATE files SET kind=?,width=?,height=?,duration=?,size=?,content_hash=?,created_at=?,tone=?,meta_rev=meta_rev+1 WHERE id=? RETURNING seq`
 			if err := tx.QueryRowContext(ctx, q, m.Kind, m.Width, m.Height, m.Duration, m.Size, m.Hash, created, m.Tone, id).Scan(&seq); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM file_comfy WHERE file_seq=?", seq); err != nil {
-				return err
-			}
 		}
-		if c := m.Comfy; c != nil {
-			_, err := tx.ExecContext(ctx, `INSERT INTO file_comfy(file_seq,model,seed,positive,negative,sampler,scheduler,steps,cfg,denoise) VALUES(?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''),?,?,?)`, seq, c.Model, c.Seed, c.Positive, c.Negative, c.Sampler, c.Scheduler, c.Steps, c.CFG, c.Denoise)
-			if err != nil {
+		if err := insertComfy(ctx, tx, seq, m.Comfy); err != nil {
+			return err
+		}
+		if write != nil {
+			if err := write(ctx, tx, seq); err != nil {
 				return err
 			}
 		}
@@ -181,6 +209,9 @@ func (g *Service) CommitFile(ctx context.Context, group, name, source, policy st
 		return "", false, errors.Join(err, media.Discard(g.session.Path, group, dest.stored))
 	}
 	err = media.Finish(g.session.Path, group, dest.stored)
+	if write != nil {
+		g.tagVersion.Add(1)
+	}
 	g.changed(group)
 	if dest.existing == "" {
 		g.fileEvent("filesAdded", []string{group}, 1, m.Size)

@@ -51,6 +51,44 @@ func fileContent(t *testing.T, content string) (string, media.Metadata) {
 	}
 	return p, media.Metadata{Hash: hash, Kind: "image", Ext: "png", Width: 3, Height: 4, Tone: "#445566", Size: int64(len(content)), CreatedAt: time.Now(), Comfy: &media.Comfy{Positive: "Ｌong_Hair", Seed: "18446744073709551615"}}
 }
+
+func TestIndexCommitFailureDoesNotPublishReplacement(t *testing.T) {
+	ctx := t.Context()
+	g, group := filesFixture(t)
+	path, m := fileContent(t, "original")
+	id, _, err := g.CommitFile(ctx, group, "frame.png", path, "keep", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := g.session.GroupVersion(group)
+	path, m = fileContent(t, "replacement")
+	failed := errors.New("cannot write index record")
+	_, _, err = g.CommitIndexedFile(ctx, group, "frame.png", path, "overwrite", m, true, func(ctx context.Context, tx *sql.Tx, seq int64) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO index_records VALUES(?,'metadata','meta-1','now',?,0)`, seq, m.Hash); err != nil {
+			return err
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) || g.session.GroupVersion(group) != version {
+		t.Fatalf("replacement published after failed index commit: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(g.session.Path, mediaDir(group), "frame.png"))
+	if err != nil || string(content) != "original" {
+		t.Fatal(string(content), err)
+	}
+	if err := g.session.Store.Read(ctx, func(tx *sql.Tx) error {
+		var size, indexes int
+		if err := tx.QueryRowContext(ctx, "SELECT size, (SELECT count(*) FROM index_records) FROM files WHERE id=?", id).Scan(&size, &indexes); err != nil {
+			return err
+		}
+		if size != len("original") || indexes != 0 {
+			t.Errorf("after rollback: size=%d records=%d", size, indexes)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestFileConflictTagsAndRestore(t *testing.T) {
 	ctx := t.Context()
 	g, group := filesFixture(t)

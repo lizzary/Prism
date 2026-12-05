@@ -282,6 +282,21 @@ func (g *Service) CloseFiles() error {
 	return g.expire(true)
 }
 
+// WithUndoHashes keeps deletions and restores from changing content ownership
+// during the opening maintenance sweep.
+func (g *Service) WithUndoHashes(ctx context.Context, sweep func([]string) error) error {
+	release, err := g.MediaReadLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	hashes := make([]string, 0, len(g.trash))
+	for _, d := range g.trash {
+		hashes = append(hashes, d.doc.hash)
+	}
+	return sweep(hashes)
+}
+
 // RecoverFiles repairs a delete that had moved its bytes but had not committed.
 // Committed deletions lost their undo documents and can now be recycled.
 func (g *Service) RecoverFiles(ctx context.Context) error {

@@ -21,7 +21,7 @@ type Comfy struct {
 const maxMetadata = 8 << 20
 
 // readPNGMetadata skips pixel data by offset, including metadata after IDAT.
-func readPNGMetadata(src io.ReaderAt, size int64) (prompt *Comfy, exif []byte, alpha bool) {
+func readPNGMetadata(src io.ReaderAt, size int64, workflow bool) (prompt *Comfy, exif []byte, alpha bool) {
 	var header [8]byte
 	for offset := int64(8); offset+12 <= size; {
 		if _, err := src.ReadAt(header[:], offset); err != nil {
@@ -42,7 +42,7 @@ func readPNGMetadata(src io.ReaderAt, size int64) (prompt *Comfy, exif []byte, a
 				alpha = color[0] == 4 || color[0] == 6
 			}
 		case "eXIf", "tEXt", "zTXt", "iTXt":
-			if length <= maxMetadata {
+			if length <= maxMetadata && ((kind == "eXIf") != workflow) {
 				data := make([]byte, length)
 				if _, err := src.ReadAt(data, offset+8); err != nil {
 					return

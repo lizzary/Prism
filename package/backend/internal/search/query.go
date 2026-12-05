@@ -38,7 +38,7 @@ type Prompt struct {
 type FileHit struct {
 	Sample
 	Matched    []string `json:"matched"`
-	Score      int      `json:"score"`
+	Score      float64  `json:"score"`
 	Tag        *TagHit  `json:"tag"`
 	Prompt     *Prompt  `json:"prompt"`
 	Similarity *float64 `json:"similarity"`
@@ -191,15 +191,16 @@ func (s *Service) candidates(ctx context.Context, tx *sql.Tx, version int64, ter
 	if board != "" {
 		q.textDomain(terms, "fts_names", "search_name", 1, 0, true)
 	}
-	if len(q.parts) > 0 {
-		q.ctes = append(q.ctes, "matches AS ("+strings.Join(q.parts, " UNION ALL ")+")")
-	}
 	return q, nil
+}
+
+func (q *candidateQuery) combine() {
+	q.ctes = append(q.ctes, "matches AS ("+strings.Join(q.parts, " UNION ALL ")+")")
 }
 
 func matched(flags int) []string {
 	fields := make([]string, 0, 4)
-	for i, name := range []string{"name", "tags", "positive", "negative"} {
+	for i, name := range []string{"name", "tags", "positive", "negative", "semantic", "similar"} {
 		if flags&(1<<i) != 0 {
 			fields = append(fields, name)
 		}
@@ -209,23 +210,48 @@ func matched(flags int) []string {
 
 func (s *Service) Query(ctx context.Context, in Input) (Result, error) {
 	out := Result{Terms: split(in.Text), Groups: []GroupHit{}, ColorGroups: []ColorHit{}, Files: []FileHit{}}
+	vectors, err := s.prepareVectors(ctx, in, len(out.Terms) > 0)
+	if err != nil {
+		return out, err
+	}
+	release, err := s.session.Shared(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer release()
+	return s.query(ctx, in, out, vectors)
+}
+
+func (s *Service) query(ctx context.Context, in Input, out Result, vectors vectorQuery) (Result, error) {
 	version := s.gallery.TagVersion()
 	err := s.session.Store.Read(ctx, func(tx *sql.Tx) error {
 		if err := places(ctx, tx, in.Text, &out); err != nil {
 			return err
 		}
-		if len(out.Terms) == 0 {
-			return nil
+		var q candidateQuery
+		if len(out.Terms) != 0 {
+			var err error
+			q, err = s.candidates(ctx, tx, version, out.Terms, in.Domains, "")
+			if err != nil {
+				return err
+			}
 		}
-		q, err := s.candidates(ctx, tx, version, out.Terms, in.Domains, "")
-		if err != nil || len(q.parts) == 0 {
+		if err := vectors.add(ctx, tx, &q); err != nil {
 			return err
 		}
+		if len(q.parts) == 0 {
+			return nil
+		}
+		q.combine()
+		where := ""
+		if vectors.file != "" {
+			where = " WHERE f.id<>" + q.bind(vectors.file)
+		}
 		q.ctes = append(q.ctes, `scored AS (
- SELECT seq,sum(score) score,sum(field) fields,max(label) label,max(source) source FROM matches GROUP BY seq),
- page AS (SELECT s.*,count(*) OVER () total,rtrim(f.imported_at,'Z') imported FROM scored s JOIN files f USING(seq)
+ SELECT seq,sum(score) score,sum(field) fields,max(label) label,max(source) source,max(score/5.0) FILTER(WHERE field>=16) similarity FROM matches GROUP BY seq),
+ page AS (SELECT s.*,count(*) OVER () total,rtrim(f.imported_at,'Z') imported FROM scored s JOIN files f USING(seq)`+where+`
  ORDER BY score DESC,imported DESC,f.seq DESC LIMIT 180)`)
-		query := "WITH " + strings.Join(q.ctes, ",") + ` SELECT ` + gallery.FileRefColumns + `,g.id,g.name,p.total,p.score,p.fields,p.label,p.source,
+		query := "WITH " + strings.Join(q.ctes, ",") + ` SELECT ` + gallery.FileRefColumns + `,g.id,g.name,p.total,p.score,p.fields,p.label,p.source,p.similarity,
  CASE WHEN p.fields&4 THEN coalesce(c.positive,'') WHEN p.fields&8 THEN coalesce(c.negative,'') ELSE '' END
  FROM page p JOIN files f USING(seq) JOIN groups g ON g.id=f.group_id LEFT JOIN file_comfy c ON c.file_seq=f.seq
  ORDER BY p.score DESC,p.imported DESC,p.seq DESC`
@@ -234,7 +260,7 @@ func (s *Service) Query(ctx context.Context, in Input) (Result, error) {
 			var flags int
 			var label, source *string
 			var prompt string
-			if err := rows.Scan(append(h.File.ScanArgs(), &h.Group.ID, &h.Group.Name, &out.Total, &h.Score, &flags, &label, &source, &prompt)...); err != nil {
+			if err := rows.Scan(append(h.File.ScanArgs(), &h.Group.ID, &h.Group.Name, &out.Total, &h.Score, &flags, &label, &source, &h.Similarity, &prompt)...); err != nil {
 				return err
 			}
 			h.Matched = matched(flags)

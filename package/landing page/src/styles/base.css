@@ -13,7 +13,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--page);
+  /* the page colour comes from html; body stays clear so the night sky (NightSky.jsx) shows behind it */
   color: var(--ink);
   font: 400 16px/1.6 var(--font-sans);
   letter-spacing: 0.004em;
@@ -42,6 +42,11 @@ input::placeholder { color: var(--ink-3); opacity: 1; }
 .num { font-variant-numeric: tabular-nums; }
 .kai { font-family: var(--font-kai); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* a chapter away from the screen keeps its looping animations still (Section.jsx) */
+section[data-chapter]:not([data-near]) *,
+section[data-chapter]:not([data-near]) *::before,
+section[data-chapter]:not([data-near]) *::after { animation-play-state: paused !important; }
 
 /* switching language: the page cross-fades as one */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 320ms; animation-timing-function: var(--ease-out); }

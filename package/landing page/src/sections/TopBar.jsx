@@ -5,6 +5,8 @@ import { useT, LANGS, loadChineseFonts } from '../i18n/index.jsx';
 import { Logo } from '../icons/Logo.jsx';
 import { Segmented, Button } from '../components/controls.jsx';
 import { cx } from '../lib/hooks.js';
+import { GitHubMark } from '../components/GitHubMark.jsx';
+import { SITE } from '../site.js';
 import s from './TopBar.module.css';
 
 const LINKS = [['organize', 'organize'], ['look', 'look'], ['find', 'find'], ['assistants', 'assistants'], ['inside', 'inside']];
@@ -43,6 +45,9 @@ export function TopBar() {
           ))}
         </nav>
         <div className={s.end}>
+          <a href={SITE.repo} className={s.github} target="_blank" rel="noopener noreferrer" aria-label={t('nav.github')} title={t('nav.github')}>
+            <GitHubMark size={18} />
+          </a>
           <span onPointerEnter={() => lang === 'en' && loadChineseFonts()}>
             <Segmented size="sm" label={t('nav.language')} value={lang} onChange={setLang}
               options={LANGS.map((l) => ({ value: l.id, label: l.label }))} className={s.lang} />

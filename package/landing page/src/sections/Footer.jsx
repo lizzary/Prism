@@ -1,6 +1,8 @@
 import { useT, LANGS } from '../i18n/index.jsx';
 import { Logo } from '../icons/Logo.jsx';
 import { Icon } from '../icons/Icon.jsx';
+import { GitHubMark } from '../components/GitHubMark.jsx';
+import { SITE } from '../site.js';
 import s from './Footer.module.css';
 
 const LINKS = ['organize', 'look', 'find', 'assistants', 'inside', 'download'];
@@ -13,6 +15,7 @@ export function Footer() {
         <div className={s.brand}>
           <Logo size={24} />
           <p>{t('footer.tagline')}</p>
+          <a href={SITE.repo} className={s.github} target="_blank" rel="noopener noreferrer"><GitHubMark size={16} />{t('footer.source')}</a>
         </div>
         <nav className={s.links} aria-label={t('nav.menu')}>
           {LINKS.map((id) => <a key={id} href={`#${id}`}>{t(`nav.${id}`)}</a>)}

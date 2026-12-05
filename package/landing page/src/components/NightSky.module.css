@@ -1,0 +1,26 @@
+.sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: var(--page); }
+
+/* three slow lights, as if from the mark's rays: never more than a hint */
+.glow { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; }
+.gold { left: -22vmax; top: -26vmax; background: radial-gradient(closest-side, rgba(233, 196, 96, 0.075), transparent); animation: driftA 46s ease-in-out infinite alternate; }
+.rose { right: -28vmax; top: 18vh; background: radial-gradient(closest-side, rgba(220, 143, 132, 0.06), transparent); animation: driftB 58s ease-in-out infinite alternate; }
+.cobalt { left: 18vw; bottom: -38vmax; background: radial-gradient(closest-side, rgba(134, 165, 218, 0.1), transparent); animation: driftC 64s ease-in-out infinite alternate; }
+@keyframes driftA { to { transform: translate(14vw, 18vh) scale(1.15); } }
+@keyframes driftB { to { transform: translate(-16vw, 22vh) scale(0.9); } }
+@keyframes driftC { to { transform: translate(-12vw, -14vh) scale(1.2); } }
+
+/* the star tiles: taller than the screen by a tile, slid up as the page scrolls */
+.stars { position: absolute; left: 0; right: 0; top: 0; height: calc(100% + 560px); background-size: 560px 560px; will-change: transform; }
+
+.twinkles i {
+  position: absolute;
+  border-radius: 50%;
+  background: #f6f0de;
+  box-shadow: 0 0 6px 1px rgba(246, 240, 222, 0.55);
+  opacity: 0.2;
+  animation: twinkle 5s ease-in-out infinite;
+}
+.twinkles i[data-gold] { background: #f1d27a; box-shadow: 0 0 8px 1px rgba(241, 210, 122, 0.6); }
+@keyframes twinkle { 50% { opacity: 0.9; transform: scale(1.25); } }
+
+.grain { position: absolute; inset: 0; background-image: var(--grain); opacity: 0.9; }

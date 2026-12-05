@@ -4,7 +4,7 @@
 .band { position: relative; margin-top: 56px; height: 330px; }
 .scaled { position: absolute; left: 0; top: 0; height: 330px; transform-origin: 0 0; }
 .svg { position: absolute; inset: 0; overflow: visible; }
-.prismGlow { transform-box: fill-box; transform-origin: center; animation: breathe 5s ease-in-out infinite; }
+.prismGlow { position: absolute; width: 300px; height: 300px; border-radius: 50%; background: radial-gradient(closest-side, rgba(233, 196, 96, 0.35), rgba(233, 196, 96, 0)); animation: breathe 5s ease-in-out infinite; }
 .band[data-running] .prismGlow { animation-duration: 1.6s; }
 @keyframes breathe { 50% { opacity: 0.55; transform: scale(0.9); } }
 .travel { animation: travel 2.2s linear infinite; }

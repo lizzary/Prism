@@ -17,7 +17,8 @@
 .top { display: grid; grid-template-columns: minmax(260px, 420px) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; margin-top: 6px; }
 .mark { width: 100%; height: auto; }
 .lightCell { animation: pulse 3.2s linear infinite; animation-delay: calc(var(--a) * 1.6s - 3.2s); }
-@keyframes pulse { 0%, 30%, 100% { filter: none; } 12% { filter: brightness(1.8) drop-shadow(0 0 3px #f1d27a); } }
+/* a brighter band running along the light: opacity only, so a frame costs one small repaint */
+@keyframes pulse { 0%, 34%, 100% { opacity: 0.72; } 14% { opacity: 1; } }
 .star { animation: twinkle 3.6s ease-in-out infinite; animation-delay: var(--d); }
 @keyframes twinkle { 50% { opacity: 0.12; } }
 

@@ -7,7 +7,7 @@ import { StarryNight } from '../art/starry/StarryNight.jsx';
 import { C0 } from '../art/starry/composition.js';
 import { Button } from '../components/controls.jsx';
 import { HomeWindow, VW } from './HomeWindow.jsx';
-import { useMedia, useReducedMotion, useScrollScene, clamp, lerp, span, easeInOut } from '../lib/hooks.js';
+import { useInView, useMedia, useReducedMotion, useScrollScene, clamp, lerp, span, easeInOut } from '../lib/hooks.js';
 import { SITE } from '../site.js';
 import still from '../assets/starry-still.webp';
 import s from './Hero.module.css';
@@ -53,6 +53,8 @@ export function Hero() {
     return () => removeEventListener('resize', on);
   }, []);
 
+  const onScreen = useInView(track);
+
   useScrollScene(track, (p) => {
     const g = G.current, el = paint.current, w = win.current, c = copy.current;
     if (!el || !c) return;
@@ -73,12 +75,13 @@ export function Hero() {
     // the window gathers round it, part by part
     const wv = span(p, 0.36, 0.86);
     w.style.setProperty('--w', wv.toFixed(4));
+    w.style.setProperty('--e', e.toFixed(4));
     w.style.visibility = wv <= 0 ? 'hidden' : '';
     track.current.dataset.settled = e >= 1 ? 'true' : 'false';
   });
 
   return (
-    <section ref={track} id="top" className={s.hero} data-morph={morph || undefined} data-tone="night">
+    <section ref={track} id="top" className={s.hero} data-morph={morph || undefined} data-tone="night" data-away={onScreen ? undefined : true}>
       <div className={s.stage}>
         <div className={s.sky} aria-hidden="true" />
         <div ref={paint} className={s.paint} style={morph ? { width: geo.bw, height: geo.bh, right: 'auto', bottom: 'auto' } : undefined}>

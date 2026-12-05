@@ -169,19 +169,27 @@ function StarYear({ lang, t }) {
         <b>{t('stats.year')}</b>
         <span className="num">{t('stats.days', { n: usedDays })} · {t('stats.hours', { n: hours })} · {t('stats.streak', { n: best })}</span>
       </header>
-      <svg ref={ref} viewBox={`0 0 ${53 * 14} ${7 * 14}`} className={s.sky} onPointerLeave={() => setAt(null)}>
-        {days.map((x, i) => {
-          const col = Math.floor(i / 7), row = i % 7, cx0 = col * 14 + 7, cy0 = row * 14 + 7;
-          const r0 = x.used ? 1.4 + x.v * 3.4 : 1;
-          return (
-            <g key={i} onPointerEnter={() => setAt(i)} className={cx(s.day, at === i && s.dayOn)}>
-              <rect x={cx0 - 7} y={cy0 - 7} width="14" height="14" fill="transparent" />
-              {x.v > 0.72 && <path d={`M${cx0 - 6} ${cy0}H${cx0 + 6}M${cx0} ${cy0 - 6}V${cy0 + 6}`} stroke="#f1d27a" strokeWidth=".6" opacity=".7" />}
-              <circle cx={cx0} cy={cy0} r={r0} fill={x.used ? '#f1d27a' : '#4c515b'} opacity={x.used ? 0.35 + x.v * 0.65 : 0.5} style={{ '--tw': `${(i * 0.37) % 4}s` }} className={x.v > 0.6 ? s.twinkle : undefined} />
-            </g>
-          );
-        })}
-      </svg>
+      {/* the stars, painted once; the brightest twinkle in a layer of their own above, so a twinkle repaints only it */}
+      <div className={s.skyBox}>
+        <svg ref={ref} viewBox={`0 0 ${53 * 14} ${7 * 14}`} className={s.sky} onPointerLeave={() => setAt(null)}>
+          {days.map((x, i) => {
+            const col = Math.floor(i / 7), row = i % 7, cx0 = col * 14 + 7, cy0 = row * 14 + 7;
+            const r0 = x.used ? 1.4 + x.v * 3.4 : 1;
+            return (
+              <g key={i} onPointerEnter={() => setAt(i)} className={cx(s.day, at === i && s.dayOn)}>
+                <rect x={cx0 - 7} y={cy0 - 7} width="14" height="14" fill="transparent" />
+                {x.v > 0.72 && <path d={`M${cx0 - 6} ${cy0}H${cx0 + 6}M${cx0} ${cy0 - 6}V${cy0 + 6}`} stroke="#f1d27a" strokeWidth=".6" opacity=".7" />}
+                <circle cx={cx0} cy={cy0} r={r0} fill={x.used ? '#f1d27a' : '#4c515b'} opacity={x.used ? 0.35 + x.v * 0.65 : 0.5} />
+              </g>
+            );
+          })}
+        </svg>
+        <svg viewBox={`0 0 ${53 * 14} ${7 * 14}`} className={s.glints} aria-hidden="true">
+          {days.map((x, i) => x.v > 0.6 && (
+            <circle key={i} cx={Math.floor(i / 7) * 14 + 7} cy={(i % 7) * 14 + 7} r={2.2 + x.v * 3} fill="#fff6d6" style={{ '--tw': `${(i * 0.37) % 4}s` }} className={s.twinkle} />
+          ))}
+        </svg>
+      </div>
       <p className={s.dayLine} aria-live="polite">
         {cur ? t('stats.day', { date: fmt.format(cur.d), min: cur.used, n: cur.added }) : <span className={s.scale}>{t('stats.less')}<i /><i /><i /><i />{t('stats.more')}</span>}
       </p>

@@ -3,7 +3,8 @@
 /* the mark, large: starlight in from the left, three rays out across the page */
 .light { position: relative; height: clamp(260px, 34vw, 420px); margin-bottom: -40px; pointer-events: none; }
 .light svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.glow { transform-box: fill-box; transform-origin: center; animation: breathe 6s ease-in-out infinite; }
+/* the glow sits where the prism does in the drawing (centred, 236 of 420 down) */
+.glow { position: absolute; left: 50%; top: 56%; width: clamp(300px, 34vw, 460px); aspect-ratio: 1; margin: calc(clamp(300px, 34vw, 460px) / -2) 0 0 calc(clamp(300px, 34vw, 460px) / -2); border-radius: 50%; background: radial-gradient(closest-side, rgba(233, 196, 96, 0.3), rgba(233, 196, 96, 0)); animation: breathe 6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.6; transform: scale(0.92); } }
 .travel { animation: travel 2.6s linear infinite; }
 @keyframes travel { to { stroke-dashoffset: -36; } }
@@ -36,6 +37,8 @@
 .steps li { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--ink-2); }
 .steps b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2) inset; font-size: 13px; font-weight: 600; color: var(--star-ink); }
 .version { margin-top: 34px; text-align: center; font-size: 13px; letter-spacing: 0.04em; color: var(--ink-3); }
+.version a { display: inline-flex; align-items: center; gap: 6px; vertical-align: bottom; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; transition: color var(--dur-2); }
+.version a:hover { color: var(--ink); }
 
 @media (max-width: 760px) {
   .packages { grid-template-columns: 1fr; }

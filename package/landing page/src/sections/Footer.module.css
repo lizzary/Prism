@@ -1,4 +1,4 @@
-.footer { background: var(--page); border-top: 1px solid var(--line); }
+.footer { background: linear-gradient(180deg, transparent, rgba(11, 15, 22, 0.6)); border-top: 1px solid var(--line); }
 .inner {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) auto auto;
@@ -10,6 +10,8 @@
 }
 .brand { display: flex; flex-direction: column; gap: 14px; --logo-facet: rgba(15, 20, 40, 0.24); }
 .brand p { max-width: 320px; font-size: 14px; line-height: 1.6; color: var(--ink-3); }
+.github { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; font-size: 14px; color: var(--ink-2); transition: color var(--dur-2); }
+.github:hover { color: var(--ink); }
 .links { display: grid; grid-template-columns: repeat(2, auto); gap: 10px 36px; }
 .links a { font-size: 14px; color: var(--ink-2); transition: color var(--dur-2); }
 .links a:hover { color: var(--ink); }

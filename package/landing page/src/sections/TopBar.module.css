@@ -60,6 +60,8 @@
 .bar:not([data-solid]) .lang { background: rgba(12, 18, 38, 0.36); box-shadow: 0 0 0 1px rgba(246, 241, 228, 0.16) inset; backdrop-filter: blur(10px); }
 .bar:not([data-solid]) .lang [data-selected='true'] { color: #fbf6e8; }
 .bar:not([data-solid]) .lang > span:first-child { background: rgba(246, 240, 222, 0.16); box-shadow: none; }
+.github { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-2); color: var(--ink-2); transition: color var(--dur-2), background-color var(--dur-2); }
+.github:hover { color: var(--ink); background: var(--hover); }
 .get { gap: 7px; }
 .bar:not([data-solid]) .get { background: #f3e7c6; color: #1c2440; }
 

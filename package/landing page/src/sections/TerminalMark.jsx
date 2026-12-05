@@ -1,7 +1,7 @@
 // The large Prism mark from the app's terminal (package/backend/internal/tui/mark.go), drawn cell for cell: the prism
 // in half-cell blocks (two across and two down per terminal cell, so its sides step at the logo's 62°), the light in
-// one-eighth lines (eight heights to a row, so a ray climbs smoothly), and a few faint stars. A pulse of light runs
-// along the path, as it does in the terminal while there is work under way.
+// one-eighth lines (eight heights to a row, so a ray climbs smoothly), and a few faint stars. The light brightens in
+// turn — the beam, then the rays — as it does in the terminal while there is work under way.
 import s from './Inside.module.css';
 
 const ROWS = [
@@ -41,17 +41,17 @@ export function TerminalMark() {
     half.push(<rect key={`${r}.${c}`} x={c * CW / 2} y={r * CH / 2} width={CW / 2 + 0.3} height={CH / 2 + 0.3}
       fill={ch === 'P' ? `rgb(${Math.round(240 * shade)},${Math.round(231 * shade)},${Math.round(210 * shade)})` : `rgb(${Math.round(176 * shade)},${Math.round(166 * shade)},${Math.round(146 * shade)})`} />);
   }));
-  const light = [];
-  for (const l of LIGHT) {
+  // each line of light is one group, so the pulse animates four things rather than a hundred cells
+  const light = LIGHT.map((l) => {
+    const cells = [];
     const c0 = Math.round(l.x0 - 0.5), c1 = Math.round(l.x1 - 0.5);
     for (let c = c0; c <= c1; c++) {
       const t = (c + 0.5 - l.x0) / (l.x1 - l.x0);
       const y = l.y0 + (l.y1 - l.y0) * t, row = Math.floor(y), eighth = Math.min(7, Math.floor((y - row) * 8));
-      const fade = l.f0 + (l.f1 - l.f0) * t, along = l.a0 + (l.a1 - l.a0) * t;
-      light.push(<rect key={`${l.key}${c}`} x={c * CW} y={row * CH + eighth * CH / 8} width={CW} height={CH / 8} fill={COLOR[l.key]}
-        opacity={fade} className={s.lightCell} style={{ '--a': along.toFixed(3) }} />);
+      cells.push(<rect key={c} x={c * CW} y={row * CH + eighth * CH / 8} width={CW} height={CH / 8} opacity={l.f0 + (l.f1 - l.f0) * t} />);
     }
-  }
+    return <g key={l.key} fill={COLOR[l.key]} className={s.lightCell} style={{ '--a': l.a0.toFixed(2) }}>{cells}</g>;
+  });
   return (
     <svg viewBox={`0 0 ${42 * CW} ${8 * CH}`} className={s.mark} aria-hidden="true">
       {STARS.map(([x, y, b], i) => <circle key={i} cx={x * CW + CW / 2} cy={y * CH + CH / 2} r="1.6" fill="#e8e3d6" opacity={b} className={s.star} style={{ '--d': `${i * 0.7}s` }} />)}

@@ -13,7 +13,7 @@ export default {
   },
   nav: {
     organize: '整理', look: '欣赏', find: '查找', assistants: 'AI 助手', inside: '技术', download: '下载',
-    language: '语言', home: 'Prism，回到顶部', menu: '章节',
+    language: '语言', home: 'Prism，回到顶部', menu: '章节', github: 'GitHub 上的 Prism',
   },
 
   hero: {
@@ -209,6 +209,7 @@ export default {
     tagline: '一个本地优先的图片与视频图库。',
     top: '回到顶部',
     rights: '© 2026 Prism',
+    source: 'GitHub 上的源代码',
   },
 
   data: {

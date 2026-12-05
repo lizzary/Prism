@@ -14,10 +14,12 @@ import { Anywhere } from './sections/Anywhere.jsx';
 import { Inside } from './sections/Inside.jsx';
 import { Download } from './sections/Download.jsx';
 import { Footer } from './sections/Footer.jsx';
+import { NightSky } from './components/NightSky.jsx';
 
 export function App() {
   return (
     <I18nProvider>
+      <NightSky />
       <TopBar />
       <main>
         <Hero />

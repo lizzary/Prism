@@ -1,12 +1,17 @@
 // A chapter of the page: its ground (night or day paper) and the words that open it.
+import { useRef } from 'react';
 import { useT } from '../i18n/index.jsx';
 import { Reveal } from './Reveal.jsx';
-import { cx } from '../lib/hooks.js';
+import { cx, useInView } from '../lib/hooks.js';
 import s from './Section.module.css';
 
 export function Section({ id, chapter = id, tone = 'night', className, children, ...rest }) {
+  const ref = useRef(null);
+  // a chapter far from the screen keeps still: its looping animations pause (base.css) until it comes near again
+  const near = useInView(ref, { rootMargin: '25% 0px' });
   return (
-    <section id={id} data-chapter={chapter} data-tone={tone} className={cx(s.section, tone === 'day' ? 'day' : 'night', s[tone], className)} {...rest}>
+    <section ref={ref} id={id} data-chapter={chapter} data-tone={tone} data-near={near || undefined}
+      className={cx(s.section, tone === 'day' ? 'day' : 'night', s[tone], className)} {...rest}>
       {children}
     </section>
   );

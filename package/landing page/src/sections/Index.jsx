@@ -78,6 +78,9 @@ export function Index() {
         <Head k="index" />
         <div ref={box} className={s.band} data-running={run ? true : undefined} style={{ height: H * k }}>
           <div className={s.scaled} style={{ width: lw, transform: k < 1 ? `scale(${k})` : undefined }}>
+          {/* three layers: the glow, moved by the compositor; the drawing, painted again only when the numbers change;
+              and the light that moves, in a small SVG of its own with no filters, so its every frame is cheap */}
+          <div className={s.prismGlow} style={{ left: P.ax - 150, top: (P.ay + P.by) / 2 + 20 - 150 }} aria-hidden="true" />
           <svg width={lw} height={H} viewBox={`0 0 ${lw} ${H}`} className={s.svg} aria-hidden="true">
             <defs>
               <linearGradient id="ix-beam" x1="0" x2={ENTRY[0]} y1="0" y2="0" gradientUnits="userSpaceOnUse">
@@ -90,10 +93,8 @@ export function Index() {
               </pattern>
               <filter id="ix-soft" x="-20%" y="-200%" width="140%" height="500%" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="5" /></filter>
             </defs>
-            <circle cx={P.ax} cy={(P.ay + P.by) / 2 + 20} r="150" fill="url(#ix-glow)" className={s.prismGlow} />
-            {/* starlight in: the gallery's files, travelling */}
+            {/* starlight in: the gallery's files (their travelling light is drawn on its own, above) */}
             <path d={`M0 ${ENTRY[1] + 46}L${ENTRY[0]} ${ENTRY[1]}`} stroke="url(#ix-beam)" strokeWidth="2.4" strokeLinecap="round" />
-            <path d={`M0 ${ENTRY[1] + 46}L${ENTRY[0]} ${ENTRY[1]}`} stroke="#fff6d2" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 16" className={s.travel} />
             <path d={`M${ENTRY[0]} ${ENTRY[1]}L${EXITS[1][0]} ${EXITS[1][1]}`} stroke="#f6f0de" strokeOpacity=".35" strokeWidth="1.4" />
             {/* the three rays out, each running on into its measure */}
             {KINDS.map((k, i) => <path key={k.id} d={rayPath(i)} fill="none" stroke={k.ray} strokeWidth="3" strokeLinecap="round" className={s.ray} style={{ '--ray': k.ray }} />)}
@@ -108,7 +109,7 @@ export function Index() {
                   <rect x={X0} y={y - 3} width={okW} height="6" rx="3" fill={k.ray} filter="url(#ix-soft)" opacity=".55" />
                   <rect x={X0} y={y - 2} width={okW} height="4" rx="2" fill={k.ray} />
                   {staleW > 0 && <rect x={X0 + okW + 2} y={y - 4} width={Math.max(0, staleW - 2)} height="8" rx="2" fill="url(#ix-stale)" />}
-                  {run?.k === i && <circle cx={X0 + okW} cy={y} r="5" fill="#fff8e2" className={s.spark} />}
+
                 </g>
               );
             })}
@@ -116,6 +117,10 @@ export function Index() {
             <path d={`M${P.ax} ${P.ay}L${P.rx} ${P.by}H${P.lx}Z`} fill="#16203f" stroke="#f6f0de" strokeWidth="2.6" strokeLinejoin="round" />
             <path d={`M${P.ax} ${P.ay}L${P.ax + 20} ${P.by}H${P.rx}Z`} fill="#0b1124" opacity=".55" />
             <path d={`M${P.ax} ${P.ay}L${P.ax + 20} ${P.by}`} stroke="#f6f0de" strokeOpacity=".22" strokeWidth="1.2" />
+          </svg>
+          <svg width={lw} height={H} viewBox={`0 0 ${lw} ${H}`} className={s.svg} aria-hidden="true">
+            <path d={`M0 ${ENTRY[1] + 46}L${ENTRY[0]} ${ENTRY[1]}`} stroke="#fff6d2" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 16" className={s.travel} />
+            {run && <circle cx={X0 + ((TOTAL - KINDS[run.k].stale - KINDS[run.k].missing + done[run.k]) / TOTAL) * len} cy={ROWS[run.k]} r="5" fill="#fff8e2" className={s.spark} />}
           </svg>
           {/* words on the measures */}
           {!compact && KINDS.map((k, i) => {

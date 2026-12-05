@@ -1,5 +1,6 @@
 .section { position: relative; padding: clamp(96px, 14vh, 168px) 0; background-color: var(--bg); }
-.night { background-color: var(--page); }
+/* night chapters are open to the sky behind the page (NightSky.jsx) */
+.night { background-color: transparent; }
 /* day paper, with the app's faint grain so the large flat ground never looks like plastic */
 .day { background-color: var(--bg); background-image: var(--grain); }
 

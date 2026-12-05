@@ -99,11 +99,13 @@
 .yearHead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 13px; }
 .yearHead b { font-size: 14px; font-weight: 560; }
 .yearHead span { color: var(--ink-3); }
-.sky { width: 100%; height: auto; margin-top: 18px; overflow: visible; }
+.skyBox { position: relative; margin-top: 18px; }
+.sky { width: 100%; height: auto; overflow: visible; }
+.glints { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .day { cursor: default; }
 .dayOn circle { fill: #fff3cf; opacity: 1; }
-.twinkle { animation: tw 4s ease-in-out var(--tw) infinite; }
-@keyframes tw { 50% { opacity: 0.45; } }
+.twinkle { opacity: 0; animation: tw 4s ease-in-out var(--tw) infinite; }
+@keyframes tw { 50% { opacity: 0.55; } }
 .dayLine { margin-top: 14px; min-height: 20px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .scale { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 12px; }
 .scale i { width: 5px; height: 5px; border-radius: 50%; background: #f1d27a; }

@@ -6,7 +6,7 @@ export default {
   },
   nav: {
     organize: 'Organize', look: 'Look', find: 'Find', assistants: 'Assistants', inside: 'Inside', download: 'Download',
-    language: 'Language', home: 'Prism, back to the top', menu: 'Sections',
+    language: 'Language', home: 'Prism, back to the top', menu: 'Sections', github: 'Prism on GitHub',
   },
 
   hero: {
@@ -203,6 +203,7 @@ export default {
     tagline: 'A local-first gallery for pictures and videos.',
     top: 'Back to the top',
     rights: '© 2026 Prism',
+    source: 'Source code on GitHub',
   },
 
   // the sample gallery's own words (what a user would have typed)

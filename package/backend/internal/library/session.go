@@ -114,6 +114,7 @@ type Session struct {
 	lock                 *flock.Flock
 	gate                 *semaphore.Weighted
 	closed               bool // protected by gate
+	restorePending       bool // protected by gate
 	versionMu            sync.RWMutex
 	baseVersion, version int64
 	groups               map[string]int64
@@ -131,7 +132,13 @@ func nextVersion() int64 {
 	}
 }
 
-func Open(ctx context.Context, path string, parallelism int) (_ *Session, err error) {
+func Open(ctx context.Context, path string, parallelism int) (*Session, error) {
+	return OpenWithRecovery(ctx, path, parallelism, nil)
+}
+
+// OpenWithRecovery replays an interrupted snapshot before startup maintenance
+// can clean temporary files or inspect a partially restored library.
+func OpenWithRecovery(ctx context.Context, path string, parallelism int, recoverSnapshot func(context.Context, *Session, string) error) (_ *Session, err error) {
 	path, err = ValidatePath(path)
 	if err != nil {
 		return nil, err
@@ -170,31 +177,28 @@ func Open(ctx context.Context, path string, parallelism int) (_ *Session, err er
 		}
 	}()
 
-	// Defer snapshot recovery to its owning module. Never clean a gallery
-	// during an interrupted restore.
+	base := nextVersion()
+	session := &Session{Path: path, New: created, Store: db, lock: lock,
+		gate: semaphore.NewWeighted(exclusiveWeight), baseVersion: base, version: base, groups: make(map[string]int64)}
+	var pending string
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		var pending bool
-		const loading = `SELECT EXISTS(SELECT 1 FROM library_state
-			WHERE key='snapshot.loading' AND value NOT IN ('','null'))`
-		if err := tx.QueryRowContext(ctx, loading).Scan(&pending); err != nil {
-			return err
-		}
-		if pending {
-			return errors.New("图库包含尚未完成的快照载入，需要先恢复快照")
-		}
-		return nil
+		return tx.QueryRowContext(ctx, `SELECT coalesce((SELECT value FROM library_state
+			WHERE key='snapshot.loading' AND value NOT IN ('','null')),'')`).Scan(&pending)
 	}); err != nil {
 		return nil, err
+	}
+	if pending != "" {
+		if recoverSnapshot == nil {
+			return nil, errors.New("图库包含尚未完成的快照载入，需要先恢复快照")
+		}
+		if err := recoverSnapshot(ctx, session, pending); err != nil {
+			return nil, fmt.Errorf("恢复快照 %s: %w", pending, err)
+		}
 	}
 	if err := prepareLayout(ctx, path); err != nil {
 		return nil, err
 	}
-	base := nextVersion()
-	return &Session{
-		Path: path, New: created, Store: db, lock: lock,
-		gate:        semaphore.NewWeighted(exclusiveWeight),
-		baseVersion: base, version: base, groups: make(map[string]int64),
-	}, nil
+	return session, nil
 }
 
 func prepareLayout(ctx context.Context, path string) error {
@@ -253,8 +257,16 @@ func (s *Session) Shared(ctx context.Context) (func(), error) {
 		s.gate.Release(1)
 		return nil, ErrClosed
 	}
+	if s.restorePending {
+		s.gate.Release(1)
+		return nil, ErrBusy
+	}
 	return func() { s.gate.Release(1) }, nil
 }
+
+// MarkRestorePending must be called under the exclusive gate. A failed restore
+// may be retried, but ordinary readers must never observe partially replaced files.
+func (s *Session) MarkRestorePending(pending bool) { s.restorePending = pending }
 
 func (s *Session) Exclusive(ctx context.Context) (func(), error) {
 	if err := s.gate.Acquire(ctx, exclusiveWeight); err != nil {

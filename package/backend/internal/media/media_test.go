@@ -254,7 +254,7 @@ func TestRecoverCommittedAndAbortedPlacement(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(target, "image.png")); !bytes.Equal(data, newer) {
 		t.Fatal("committed media not placed")
 	}
-	if _, err := os.Stat(filepath.Join(target, "orphan.png"+partialSuffix)); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(target, "orphan.png"+PartialSuffix)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("orphan remains", err)
 	}
 	// Simulate an aborted overwrite with the same byte count.

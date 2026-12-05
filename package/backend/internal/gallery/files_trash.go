@@ -14,60 +14,71 @@ import (
 
 	"prism/internal/media"
 	"prism/internal/platform"
+	"prism/internal/stats/activity"
 )
 
 const gracePeriod = 10 * time.Minute
 
-// Files never retain their SQLite rowid across undo. Relations use the new
-// rowid; color assignments are retained only while their config still exists.
-type fileDocument struct {
-	id, group, stored, name, ext, kind string
-	width, height                      int
-	size, metaRev                      int64
-	duration                           *float64
-	hash, created, imported, note      string
-	position                           *int
-	tone                               *string
-	relations                          []savedRelation
+// FileDocument carries stable IDs and ordered relations across undo and snapshots.
+type FileDocument struct {
+	ID          string             `json:"id"`
+	GroupID     string             `json:"groupId"`
+	StoredName  string             `json:"storedName"`
+	Name        string             `json:"name"`
+	Ext         string             `json:"ext"`
+	Kind        string             `json:"kind"`
+	Width       int                `json:"width"`
+	Height      int                `json:"height"`
+	Size        int64              `json:"size"`
+	MetaRev     int64              `json:"metaRev"`
+	Duration    *float64           `json:"duration"`
+	ContentHash string             `json:"contentHash"`
+	CreatedAt   string             `json:"createdAt"`
+	ImportedAt  string             `json:"importedAt"`
+	Note        string             `json:"note"`
+	Position    *int               `json:"position"`
+	Tone        *string            `json:"tone"`
+	Relations   map[string][][]any `json:"relations"`
 }
 
 type deletedFile struct {
-	doc     fileDocument
-	cover   *int
-	expires time.Time
+	deletedDay string
+	doc        FileDocument
+	cover      *int
+	expires    time.Time
 }
 
-type fileRelation struct{ table, columns, order string }
-type savedRelation struct {
-	fileRelation
-	rows [][]any
-}
+type DocumentRelation struct{ Table, Columns, Order string }
 
-var fileRelations = []fileRelation{
-	{"file_model_tags", "key,name,score", "key"},
-	{"file_user_tags", "key,label,position", "position,key"},
-	{"file_hidden_tags", "key", "key"},
-	{"file_comfy", "model,seed,positive,negative,sampler,scheduler,steps,cfg,denoise", "file_seq"},
-	{"index_records", "kind,built_by,built_at,content_hash,failed", "kind"},
-	{"file_colors", "config_id,color_group_id", "config_id"},
+// DocumentRelations defines the table, field order and stable row order of each file relation.
+func DocumentRelations() []DocumentRelation {
+	return []DocumentRelation{
+		{"file_model_tags", "key,name,score", "key"},
+		{"file_user_tags", "key,label,position", "position,key"},
+		{"file_hidden_tags", "key", "key"},
+		{"file_comfy", "model,seed,positive,negative,sampler,scheduler,steps,cfg,denoise", "file_seq"},
+		{"index_records", "kind,built_by,built_at,content_hash,failed", "kind"},
+		{"file_colors", "config_id,color_group_id", "config_id"},
+	}
 }
 
 func readDeleted(ctx context.Context, tx *sql.Tx, id string) (*deletedFile, error) {
 	a := &deletedFile{expires: time.Now().Add(gracePeriod)}
 	d := &a.doc
+	d.Relations = make(map[string][][]any)
 	var seq int64
 	const q = `SELECT f.seq,f.id,f.group_id,f.stored_name,f.name,f.ext,f.kind,f.width,f.height,f.duration,f.size,f.content_hash,f.created_at,f.imported_at,f.position,f.note,f.tone,f.meta_rev,c.ord FROM files f LEFT JOIN group_covers c ON c.file_seq=f.seq WHERE f.id=?`
-	err := tx.QueryRowContext(ctx, q, id).Scan(&seq, &d.id, &d.group, &d.stored, &d.name, &d.ext, &d.kind, &d.width, &d.height, &d.duration, &d.size, &d.hash, &d.created, &d.imported, &d.position, &d.note, &d.tone, &d.metaRev, &a.cover)
+	err := tx.QueryRowContext(ctx, q, id).Scan(&seq, &d.ID, &d.GroupID, &d.StoredName, &d.Name, &d.Ext, &d.Kind, &d.Width, &d.Height, &d.Duration, &d.Size, &d.ContentHash, &d.CreatedAt, &d.ImportedAt, &d.Position, &d.Note, &d.Tone, &d.MetaRev, &a.cover)
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range fileRelations {
-		rows, err := tx.QueryContext(ctx, "SELECT "+r.columns+" FROM "+r.table+" WHERE file_seq=? ORDER BY "+r.order, seq)
+	for _, r := range DocumentRelations() {
+		rows, err := tx.QueryContext(ctx, "SELECT "+r.Columns+" FROM "+r.Table+" WHERE file_seq=? ORDER BY "+r.Order, seq)
 		if err != nil {
 			return nil, err
 		}
 		var entries [][]any
-		n := 1 + strings.Count(r.columns, ",")
+		n := 1 + strings.Count(r.Columns, ",")
 		for rows.Next() {
 			values := make([]any, n)
 			pointers := make([]any, n)
@@ -85,29 +96,34 @@ func readDeleted(ctx context.Context, tx *sql.Tx, id string) (*deletedFile, erro
 		if err != nil {
 			return nil, err
 		}
-		d.relations = append(d.relations, savedRelation{r, entries})
+		if len(entries) > 0 {
+			d.Relations[r.Table] = entries
+		}
 	}
 	return a, nil
 }
 
-func (d *fileDocument) restore(ctx context.Context, tx *sql.Tx, dest destination) (int64, error) {
+func (d *FileDocument) restore(ctx context.Context, tx *sql.Tx, dest destination, previousSeq *int64) (int64, error) {
 	var seq int64
-	name := d.name
-	if dest.stored != d.stored {
+	name := d.Name
+	if dest.stored != d.StoredName {
 		name = dest.display
 	}
-	const q = `INSERT INTO files(id,group_id,stored_name,name,ext,kind,width,height,duration,size,content_hash,created_at,imported_at,position,note,tone,meta_rev,search_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING seq`
-	err := tx.QueryRowContext(ctx, q, d.id, d.group, dest.stored, name, d.ext, d.kind, d.width, d.height, d.duration, d.size, d.hash, d.created, d.imported, d.position, d.note, d.tone, d.metaRev, Normalize(name+"."+d.ext)).Scan(&seq)
+	const q = `INSERT INTO files(seq,id,group_id,stored_name,name,ext,kind,width,height,duration,size,content_hash,created_at,imported_at,position,note,tone,meta_rev,search_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING seq`
+	err := tx.QueryRowContext(ctx, q, previousSeq, d.ID, d.GroupID, dest.stored, name, d.Ext, d.Kind, d.Width, d.Height, d.Duration, d.Size, d.ContentHash, d.CreatedAt, d.ImportedAt, d.Position, d.Note, d.Tone, d.MetaRev, Normalize(name+"."+d.Ext)).Scan(&seq)
 	if err != nil {
 		return 0, err
 	}
-	for _, r := range d.relations {
-		for _, row := range r.rows {
-			if r.table == "file_colors" {
-				_, err = tx.ExecContext(ctx, `INSERT INTO file_colors SELECT ?,c.config_id,c.id FROM color_groups c JOIN color_configs cfg ON cfg.id=c.config_id WHERE c.config_id=? AND c.id=? AND cfg.group_id=?`, seq, row[0], row[1], d.group)
+	for _, r := range DocumentRelations() {
+		for _, row := range d.Relations[r.Table] {
+			if len(row) != 1+strings.Count(r.Columns, ",") {
+				return 0, fmt.Errorf("invalid %s row", r.Table)
+			}
+			if r.Table == "file_colors" {
+				_, err = tx.ExecContext(ctx, `INSERT INTO file_colors SELECT ?,c.config_id,c.id FROM color_groups c JOIN color_configs cfg ON cfg.id=c.config_id WHERE c.config_id=? AND c.id=? AND cfg.group_id=?`, seq, row[0], row[1], d.GroupID)
 			} else {
 				args := append([]any{seq}, row...)
-				_, err = tx.ExecContext(ctx, "INSERT INTO "+r.table+"(file_seq,"+r.columns+") VALUES(?"+strings.Repeat(",?", len(row))+")", args...)
+				_, err = tx.ExecContext(ctx, "INSERT INTO "+r.Table+"(file_seq,"+r.Columns+") VALUES(?"+strings.Repeat(",?", len(row))+")", args...)
 			}
 			if err != nil {
 				return 0, err
@@ -115,6 +131,11 @@ func (d *fileDocument) restore(ctx context.Context, tx *sql.Tx, dest destination
 		}
 	}
 	return seq, updateFTS(ctx, tx, seq)
+}
+
+// RestoreDocument recreates a persisted file and all its search and metadata rows.
+func RestoreDocument(ctx context.Context, tx *sql.Tx, d *FileDocument, previousSeq *int64) (int64, error) {
+	return d.restore(ctx, tx, destination{stored: d.StoredName, display: d.Name}, previousSeq)
 }
 
 func restoreCover(ctx context.Context, tx *sql.Tx, group string, seq int64, index int) error {
@@ -265,7 +286,7 @@ func (g *Service) expire(all bool) error {
 	var result error
 	for id, a := range g.trash {
 		if all || !time.Now().Before(a.expires) {
-			m := trashMove{id, a.doc.group, a.doc.stored}
+			m := trashMove{id, a.doc.GroupID, a.doc.StoredName}
 			result = errors.Join(result, g.dispose(root, m))
 			delete(g.trash, id)
 		}
@@ -292,7 +313,7 @@ func (g *Service) WithUndoHashes(ctx context.Context, sweep func([]string) error
 	defer release()
 	hashes := make([]string, 0, len(g.trash))
 	for _, d := range g.trash {
-		hashes = append(hashes, d.doc.hash)
+		hashes = append(hashes, d.doc.ContentHash)
 	}
 	return sweep(hashes)
 }
@@ -396,6 +417,8 @@ func (g *Service) DeleteFiles(ctx context.Context, ids []string) (int, error) {
 	var docs []*deletedFile
 	var groups []string
 	err = g.session.Store.Write(ctx, func(tx *sql.Tx) error {
+		now := time.Now()
+		var bytes int64
 		for _, id := range uniqueIDs(ids) {
 			a, err := readDeleted(ctx, tx, id)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -404,7 +427,7 @@ func (g *Service) DeleteFiles(ctx context.Context, ids []string) (int, error) {
 			if err != nil {
 				return err
 			}
-			m := trashMove{id, a.doc.group, a.doc.stored}
+			m := trashMove{id, a.doc.GroupID, a.doc.StoredName}
 			if err = m.stage(root); err != nil {
 				return err
 			}
@@ -413,9 +436,14 @@ func (g *Service) DeleteFiles(ctx context.Context, ids []string) (int, error) {
 				return err
 			}
 			docs = append(docs, a)
+			a.deletedDay = now.Format(time.DateOnly)
+			bytes += a.doc.Size
 			groups = append(groups, m.group)
 		}
-		return nil
+		if len(docs) == 0 {
+			return nil
+		}
+		return activity.Delta(ctx, tx, now, activity.Change{Removed: len(docs)}, -len(docs), -bytes)
 	})
 	if err != nil {
 		return 0, errors.Join(err, reverseMoves(root, staged))
@@ -426,8 +454,8 @@ func (g *Service) DeleteFiles(ctx context.Context, ids []string) (int, error) {
 		}
 		var bytes int64
 		for _, a := range docs {
-			g.trash[a.doc.id] = a
-			bytes += a.doc.size
+			g.trash[a.doc.ID] = a
+			bytes += a.doc.Size
 		}
 		g.armTrashTimer()
 		g.tagVersion.Add(1)
@@ -461,36 +489,48 @@ func (g *Service) RestoreFiles(ctx context.Context, ids []string) (int, error) {
 	var placed []placedFile
 	var groups []string
 	err = g.session.Store.Write(ctx, func(tx *sql.Tx) error {
+		var bytes int64
+		reversed := make(map[string]int)
 		for _, a := range docs {
 			d := &a.doc
-			dest, err := g.destination(ctx, tx, root, d.group, d.stored, d.ext, "keep")
+			dest, err := g.destination(ctx, tx, root, d.GroupID, d.StoredName, d.Ext, "keep")
 			if err != nil {
 				return err
 			}
-			m := trashMove{d.id, d.group, d.stored}
-			final := filepath.Join(mediaDir(d.group), dest.stored)
+			m := trashMove{d.ID, d.GroupID, d.StoredName}
+			final := filepath.Join(mediaDir(d.GroupID), dest.stored)
 			partial := final + ".prism-partial"
 			// Keep the staged source until commit, allowing retry after a transaction failure.
 			if err := root.Link(m.path(), partial); err != nil {
 				// FAT and some network volumes cannot create hard links. Keep the
 				// original trash copy until the restored document has committed.
-				if err := media.Stage(ctx, g.session.Path, d.group, dest.stored, filepath.Join(g.session.Path, m.path())); err != nil {
+				if err := media.Stage(ctx, g.session.Path, d.GroupID, dest.stored, filepath.Join(g.session.Path, m.path())); err != nil {
 					return err
 				}
 			}
-			placed = append(placed, placedFile{d.id, partial, final, m.path()})
-			seq, err := d.restore(ctx, tx, dest)
+			placed = append(placed, placedFile{d.ID, partial, final, m.path()})
+			seq, err := d.restore(ctx, tx, dest, nil)
 			if err != nil {
 				return err
 			}
 			if a.cover != nil {
-				if err := restoreCover(ctx, tx, d.group, seq, *a.cover); err != nil {
+				if err := restoreCover(ctx, tx, d.GroupID, seq, *a.cover); err != nil {
 					return err
 				}
 			}
-			groups = append(groups, d.group)
+			groups = append(groups, d.GroupID)
+			bytes += d.Size
+			reversed[a.deletedDay]++
 		}
-		return nil
+		if len(placed) == 0 {
+			return nil
+		}
+		for day, count := range reversed {
+			if _, err := tx.ExecContext(ctx, "UPDATE activity_days SET removed=max(0,removed-?) WHERE day=?", count, day); err != nil {
+				return err
+			}
+		}
+		return activity.Delta(ctx, tx, time.Now(), activity.Change{}, len(placed), bytes)
 	})
 	if err != nil {
 		for _, p := range placed {
@@ -514,7 +554,7 @@ func (g *Service) RestoreFiles(ctx context.Context, ids []string) (int, error) {
 		g.changed(uniqueIDs(groups)...)
 		var bytes int64
 		for _, a := range docs {
-			bytes += a.doc.size
+			bytes += a.doc.Size
 		}
 		g.fileEvent("filesRestored", groups, len(placed), bytes)
 		g.armTrashTimer()
@@ -563,7 +603,10 @@ func (g *Service) DeleteGroup(ctx context.Context, id string) (int, error) {
 		}
 		rows.Close()
 		_, err = tx.ExecContext(ctx, "DELETE FROM groups WHERE id=?", id)
-		return err
+		if err != nil || len(staged) == 0 {
+			return err
+		}
+		return activity.Delta(ctx, tx, time.Now(), activity.Change{Removed: len(staged)}, -len(staged), -bytes)
 	})
 	if err != nil {
 		return 0, errors.Join(err, reverseMoves(root, staged))
@@ -572,8 +615,8 @@ func (g *Service) DeleteGroup(ctx context.Context, id string) (int, error) {
 		err = errors.Join(err, g.dispose(root, m))
 	}
 	for key, a := range g.trash {
-		if a.doc.group == id {
-			err = errors.Join(err, g.dispose(root, trashMove{key, id, a.doc.stored}))
+		if a.doc.GroupID == id {
+			err = errors.Join(err, g.dispose(root, trashMove{key, id, a.doc.StoredName}))
 			delete(g.trash, key)
 		}
 	}

@@ -87,7 +87,7 @@ func StoredName(name, ext string, number int) string {
 	runes := []rune(stem)
 	for len(runes) > 0 {
 		full := string(runes) + suffix
-		if len(runes)+len([]rune(suffix)) <= 180 && len(utf16.Encode([]rune(full)))+len(partialSuffix) <= 255 && (runtime.GOOS == "windows" || len(full)+len(partialSuffix) <= 255) {
+		if len(runes)+len([]rune(suffix)) <= 180 && len(utf16.Encode([]rune(full)))+len(PartialSuffix) <= 255 && (runtime.GOOS == "windows" || len(full)+len(PartialSuffix) <= 255) {
 			return full
 		}
 		excess := max(1, len(runes)+len([]rune(suffix))-180)
@@ -96,7 +96,7 @@ func StoredName(name, ext string, number int) string {
 	return "file" + suffix
 }
 
-const partialSuffix = ".prism-partial"
+const PartialSuffix = ".prism-partial"
 
 func component(value string) bool {
 	return filepath.IsLocal(value) && value != "." && !strings.ContainsAny(value, "/\\:")
@@ -170,7 +170,7 @@ func Stage(ctx context.Context, root, group, name, source string) (err error) {
 			return err
 		}
 		defer gallery.Close()
-		partial := name + partialSuffix
+		partial := name + PartialSuffix
 		placeholder, err := dir.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
@@ -188,14 +188,14 @@ func Stage(ctx context.Context, root, group, name, source string) (err error) {
 		return err
 	}
 	defer in.Close()
-	out, err := dir.OpenFile(name+partialSuffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	out, err := dir.OpenFile(name+PartialSuffix, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		err = errors.Join(err, out.Close())
 		if err != nil {
-			err = errors.Join(err, dir.Remove(name+partialSuffix))
+			err = errors.Join(err, dir.Remove(name+PartialSuffix))
 		}
 	}()
 	if _, err = io.Copy(out, contextReader{ctx, in}); err != nil {
@@ -225,7 +225,7 @@ func Finish(root, group, name string) error {
 		return err
 	}
 	defer dir.Close()
-	return platform.RenameWithin(dir, name+partialSuffix, name)
+	return platform.RenameWithin(dir, name+PartialSuffix, name)
 }
 func Discard(root, group, name string) error {
 	if !component(name) {
@@ -236,7 +236,7 @@ func Discard(root, group, name string) error {
 		return err
 	}
 	defer dir.Close()
-	return dir.Remove(name + partialSuffix)
+	return dir.Remove(name + PartialSuffix)
 }
 
 // Recover compares each partial with the committed record before completing a
@@ -279,7 +279,7 @@ func recoverGroup(ctx context.Context, db *store.Store, dir *os.Root, group stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name, ok := strings.CutSuffix(entry.Name(), partialSuffix)
+		name, ok := strings.CutSuffix(entry.Name(), PartialSuffix)
 		if !ok || !component(name) || !entry.Type().IsRegular() {
 			continue
 		}

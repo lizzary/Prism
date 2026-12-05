@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"prism/internal/media"
+	"prism/internal/stats/activity"
 )
 
 type destination struct{ stored, display, existing string }
@@ -203,7 +204,13 @@ func (g *Service) CommitIndexedFile(ctx context.Context, group, name, source, po
 				return err
 			}
 		}
-		return updateFTS(ctx, tx, seq)
+		if err := updateFTS(ctx, tx, seq); err != nil {
+			return err
+		}
+		if dest.existing == "" {
+			return activity.Delta(ctx, tx, time.Now(), activity.Change{Added: 1}, 1, m.Size)
+		}
+		return activity.Record(ctx, tx, time.Now(), activity.Change{})
 	})
 	if err != nil {
 		return "", false, errors.Join(err, media.Discard(g.session.Path, group, dest.stored))

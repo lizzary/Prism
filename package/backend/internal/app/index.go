@@ -22,6 +22,7 @@ func (a *application) startIndexWorkers(res *httpapi.Resources) {
 					if event.Topic != "library" {
 						continue
 					}
+					a.bus.Publish("snapshots", nil)
 					release, err := res.Session.Shared(res.Lifetime)
 					if err == nil {
 						err = res.Index.Sync(res.Lifetime)

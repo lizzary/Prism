@@ -112,7 +112,7 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 				return
 			case <-sub.Ready():
 				for _, event := range sub.Drain() {
-					if event.Topic == "library" {
+					if event.Topic == "library" || event.Topic == "reset" {
 						a.refreshCounts()
 					}
 				}

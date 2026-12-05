@@ -24,6 +24,8 @@ import (
 	"prism/internal/platform"
 	"prism/internal/search"
 	"prism/internal/settings"
+	"prism/internal/snapshots"
+	"prism/internal/stats"
 	"prism/internal/store"
 	"prism/internal/tasks"
 	"prism/internal/tui"
@@ -287,7 +289,7 @@ func (a *application) Resources(ctx context.Context) (*httpapi.Resources, func()
 	return a.resources, a.requests.Done, nil
 }
 func (a *application) attach(ctx context.Context, path string, inherit *settings.Values) error {
-	session, err := library.Open(ctx, path, tasks.Parallelism(a.cfg.Performance.Parallelism))
+	session, err := library.OpenWithRecovery(ctx, path, tasks.Parallelism(a.cfg.Performance.Parallelism), snapshots.Recover)
 	if err != nil {
 		return err
 	}
@@ -296,6 +298,12 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
 	}
 	g := gallery.New(session, a.bus)
+	if err := snapshots.Reconcile(ctx, session); err != nil {
+		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+	}
+	if err := stats.Backfill(ctx, session); err != nil {
+		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
+	}
 	if err := media.Recover(ctx, session.Path, session.Store); err != nil {
 		return errors.Join(err, session.Close(context.WithoutCancel(ctx)))
 	}
@@ -330,7 +338,9 @@ func (a *application) attach(ctx context.Context, path string, inherit *settings
 		idx.Close()
 		return errors.Join(err, g.CloseFiles(), session.Close(context.WithoutCancel(ctx)))
 	}
+	history := snapshots.New(session, g)
 	a.resources = &httpapi.Resources{
+		Snapshots: &httpapi.Backups{Service: history}, Stats: stats.New(session, m, history.HistorySize),
 		Session: session, Gallery: g, Media: m, Lifetime: lifetime,
 		Index: idx, Reminders: reminders,
 		Ingest: ingest.New(session, g, m, idx, a.scheduler, a.bus, a.logger),

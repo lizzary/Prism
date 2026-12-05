@@ -22,6 +22,13 @@ type fileState struct {
 	pendingPlacement bool
 }
 
+// ResetAfterSnapshot invalidates file references retained from the previous
+// timeline. Called while the library gate is exclusive.
+func (g *Service) ResetAfterSnapshot() error {
+	g.tagVersion.Add(1)
+	return g.CloseFiles()
+}
+
 // MediaReadLock protects the lookup and opening of the bytes for a file revision.
 func (g *Service) MediaReadLock(ctx context.Context) (func(), error) {
 	for {

@@ -134,7 +134,7 @@ func (s *server) failure(w http.ResponseWriter, err error) {
 	var field interface{ Field() string }
 	var code, key string
 	switch {
-	case errors.Is(err, library.ErrBusy):
+	case errors.Is(err, library.ErrBusy), errors.Is(err, tasks.ErrSessionPaused):
 		code = "busy"
 	case errors.Is(err, library.ErrClosed):
 		code = "switching"

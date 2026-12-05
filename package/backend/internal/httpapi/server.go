@@ -103,6 +103,8 @@ func New(app Application, bus *events.Bus, scheduler *tasks.Scheduler, frontend 
 	s.exportRoutes(business)
 	s.searchRoutes(business)
 	s.indexRoutes(business)
+	s.snapshotRoutes(business)
+	s.statsRoutes(business)
 
 	hosts := allowedHosts(lan)
 	var sequence atomic.Uint64

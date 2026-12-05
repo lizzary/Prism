@@ -19,8 +19,9 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("task not found")
-	ErrConflict = errors.New("task has already ended")
+	ErrNotFound      = errors.New("task not found")
+	ErrConflict      = errors.New("task has already ended")
+	ErrSessionPaused = errors.New("gallery tasks are paused for snapshot loading")
 )
 
 type Group struct {
@@ -100,6 +101,7 @@ type Scheduler struct {
 	active        []*job // creation order
 	history       []Task // newest completion first
 	closed        bool
+	paused        map[string]bool
 	lastPush      time.Time
 	progressTimer *time.Timer
 	dirty         bool
@@ -165,6 +167,9 @@ func (s *Scheduler) SubmitTracked(spec Spec, run Runner) (Handle, error) {
 	defer s.mu.Unlock()
 	if s.closed {
 		return Handle{}, errors.New("task scheduler is shutting down")
+	}
+	if s.paused[spec.Session] && spec.Type != "model-download" {
+		return Handle{}, ErrSessionPaused
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	if spec.Stage == "" {
@@ -429,6 +434,27 @@ func (s *Scheduler) ClearHistory() {
 
 func (s *Scheduler) CancelSession(ctx context.Context, session string) error {
 	return s.stop(ctx, session, false)
+}
+
+// PauseSession drains existing work and closes admission until the caller
+// releases the gallery. A model download belongs to the installation.
+func (s *Scheduler) PauseSession(ctx context.Context, session string) (func(), error) {
+	s.mu.Lock()
+	if s.paused[session] {
+		s.mu.Unlock()
+		return nil, ErrSessionPaused
+	}
+	if s.paused == nil {
+		s.paused = map[string]bool{}
+	}
+	s.paused[session] = true
+	s.mu.Unlock()
+	resume := func() { s.mu.Lock(); delete(s.paused, session); s.mu.Unlock() }
+	if err := s.CancelSession(ctx, session); err != nil {
+		resume()
+		return nil, err
+	}
+	return resume, nil
 }
 
 func (s *Scheduler) Shutdown(ctx context.Context) error {

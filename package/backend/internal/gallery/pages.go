@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"prism/internal/events"
+	"prism/internal/stats/activity"
 )
 
 func (g *Service) GroupName(ctx context.Context, id string) (string, error) {
@@ -266,11 +267,15 @@ func (g *Service) Viewed(ctx context.Context, id string) error {
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO library_state(key,value) VALUES('viewed.last',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", string(rec))
 		changed = err == nil
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Delta(ctx, tx, now, activity.Change{Opened: 1}, 0, 0)
 	})
 	if err == nil && changed && g.bus != nil {
 		g.bus.Emit(events.DomainEvent{Kind: "fileViewed", Groups: []string{group}, Count: 1})
 		g.bus.Publish("viewed", map[string]string{"fileId": id})
+		g.bus.Publish("activity", nil)
 	}
 	return err
 }

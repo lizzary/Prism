@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"context"
+	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"prism/internal/media"
 )
@@ -24,6 +29,12 @@ func (s *server) serveMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	res := requestResources(r)
 	var asset media.Asset
+	var temporary string
+	defer func() {
+		if temporary != "" {
+			_ = os.Remove(temporary)
+		}
+	}()
 	lookup := func(generate bool) error {
 		unlock, err := res.Session.Shared(ctx)
 		if err != nil {
@@ -36,6 +47,12 @@ func (s *server) serveMedia(w http.ResponseWriter, r *http.Request) {
 		}
 		defer unlockFiles()
 		asset, err = res.Media.Resolve(ctx, res.Session.Store, res.Session.Path, r.PathValue("id"), hash, quality, generate)
+		if errors.Is(err, fs.ErrNotExist) && media.ValidHash(hash) && res.Snapshots != nil {
+			if !generate {
+				return media.ErrNeedsPreview
+			}
+			asset, temporary, err = historyPreview(ctx, res, hash, quality)
+		}
 		return err
 	}
 	err := lookup(false)
@@ -66,6 +83,53 @@ func (s *server) serveMedia(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", t)
 	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), asset.File)
+}
+
+// Decoders, ffmpeg and range responses require a seekable original. Spool
+// only on a cache miss and remove the temporary file after the last reader.
+func historyPreview(ctx context.Context, res *Resources, hash, quality string) (media.Asset, string, error) {
+	r, n, name, err := res.Snapshots.LookupBlob(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return media.Asset{}, "", fs.ErrNotExist
+	}
+	if err != nil {
+		return media.Asset{}, "", err
+	}
+	defer r.Close()
+	ext := strings.ToLower(filepath.Ext(name))
+	f, err := os.CreateTemp(filepath.Join(res.Session.Path, "temp"), "snapshot-preview-*"+ext)
+	if err != nil {
+		return media.Asset{}, "", err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			f.Close()
+			_ = os.Remove(f.Name())
+		}
+	}()
+	if _, err := io.CopyN(f, r, n); err != nil {
+		return media.Asset{}, "", err
+	}
+	if quality == "original" && strings.HasPrefix(mediaTypes[ext], "image/") {
+		actual, err := media.ContentHash(f, n)
+		if err != nil {
+			return media.Asset{}, "", err
+		}
+		if actual != hash {
+			return media.Asset{}, "", media.ErrUnreadable
+		}
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return media.Asset{}, "", err
+		}
+		keep = true
+		return media.Asset{File: f, Hash: hash}, f.Name(), nil
+	}
+	if _, err := res.Media.GenerateMissing(ctx, f, hash); err != nil {
+		return media.Asset{}, "", err
+	}
+	preview, err := res.Media.OpenPreview(hash, quality)
+	return media.Asset{File: preview, Hash: hash}, "", err
 }
 
 // Some Windows installations lack MIME registrations for WebM and Matroska.

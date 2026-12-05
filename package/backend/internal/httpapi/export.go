@@ -37,6 +37,7 @@ func (s *server) exportRoutes(mux *http.ServeMux) {
 		err := exporting.SaveLast(r.Context(), res.Session, r.PathValue("scope"), cfg)
 		if err == nil {
 			s.bus.Publish("exports", nil)
+			s.bus.Publish("snapshots", nil)
 		}
 		s.result(w, r, nil, err)
 	})

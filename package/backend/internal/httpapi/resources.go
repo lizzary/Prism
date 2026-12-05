@@ -15,11 +15,14 @@ import (
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/search"
+	"prism/internal/stats"
 )
 
 // Resources live for one open gallery. Each HTTP request leases the bundle
 // until its response completes, independently of the shorter database gate.
 type Resources struct {
+	Snapshots *Backups
+	Stats     *stats.Service
 	Session   *library.Session
 	Gallery   *gallery.Service
 	Media     *media.Service

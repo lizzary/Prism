@@ -54,8 +54,11 @@ func foldRune(r rune) rune {
 	return lowest
 }
 
+// FoldName is the canonical key for the database's prism_nocase collation.
+func FoldName(name string) string { return strings.Map(foldRune, name) }
+
 func compareNames(a, b string) int {
-	return strings.Compare(strings.Map(foldRune, a), strings.Map(foldRune, b))
+	return strings.Compare(FoldName(a), FoldName(b))
 }
 
 type Store struct {

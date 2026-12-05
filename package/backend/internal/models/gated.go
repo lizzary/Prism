@@ -15,7 +15,7 @@ import (
 	"strconv"
 )
 
-// Source revisions and mirror instructions are listed in docs/开发与维护.md.
+// Source revisions and mirror instructions are listed in docs/开发与维护文档.md.
 func gatedSpecs() []Spec {
 	return []Spec{
 		{ID: "pixai-tagger-v1", Kind: "tagging", Name: "PixAI Tagger v1.0", Files: []File{

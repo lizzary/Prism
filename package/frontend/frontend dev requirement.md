@@ -425,4 +425,4 @@ GPU加速：选项有开启和关闭，开启后所有模型会尝试运行在gp
 
 安装目录中 `prism.exe` 与 `frontend/` 同级。从最终 Windows CPU 版 ZIP 解压启动后，47 个前端文件经 HTTP 获取的内容与磁盘逐字节一致。分别在前端目录缺失、入口缺失、入口不是普通文件三种情况下启动程序，验证了纯 API 根页、图库状态与访问接口。固定 URL 的字体允许重新验证，带指纹的构建资源保留长期缓存。前端 23 项测试和带 `-race` 的 Go 全量测试均已通过。
 
-从 `package/backend` 运行 `python tools/bench_windows.py <安装目录>/prism.exe` 可重建临时图库并复测 HTTP。对已托管的默认 `synthgallery` 十万文件样本，使用可调用 Playwright 和 Chrome 的 Node 环境运行 `node tools/check-gallery.cjs <本机地址>` 可复测浏览器首屏、轮询、搜索、统计、索引和白板。安装包使用 `python tools/check-release.py <Windows发布包.zip>` 验证。
+本阶段使用临时合成图库与浏览器走查脚本取得上述数据。当前构建、真实服务走查及发布验证步骤见[后端开发与维护文档](../backend/docs/开发与维护文档.md)。

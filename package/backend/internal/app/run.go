@@ -89,6 +89,8 @@ func (a *application) serve(logs *tui.Logs) (result error) {
 	}
 	defer func() { result = errors.Join(result, file.Close()) }()
 	a.logger = slog.New(slog.NewMultiHandler(logs.Handler(slog.LevelDebug), slog.NewJSONHandler(file, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	engine.SetONNXLogger(a.logger)
+	defer engine.SetONNXLogger(nil)
 	a.logger.Info("Starting Prism", "module", "app", "version", a.state.Version)
 	store.Register()
 	scheduler := tasks.New(tasks.Parallelism(c.Performance.Parallelism), a.bus, a.logger)

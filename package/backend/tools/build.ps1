@@ -11,10 +11,12 @@ try {
     $env:GOEXPERIMENT = 'jsonv2'
     $sqliteDir = go list -f '{{.Dir}}' github.com/mattn/go-sqlite3
     if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the Go SQLite driver headers' }
+    $onnxDir = go list -f '{{.Dir}}' github.com/yalue/onnxruntime_go
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the ONNX Runtime C API headers' }
     $cppFlags = go env CGO_CPPFLAGS
     if ($LASTEXITCODE -ne 0) { throw 'Cannot read CGO_CPPFLAGS' }
     $includeDir = Join-Path $PSScriptRoot 'sqlite-include'
-    $env:CGO_CPPFLAGS = ('"-I{0}" "-I{1}" {2}' -f $includeDir, $sqliteDir, $cppFlags).TrimEnd()
+    $env:CGO_CPPFLAGS = ('"-I{0}" "-I{1}" "-I{2}" {3}' -f $includeDir, $sqliteDir, $onnxDir, $cppFlags).TrimEnd()
 
     if ($Vet) {
         go vet -tags sqlite_fts5 ./...

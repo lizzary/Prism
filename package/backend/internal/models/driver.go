@@ -25,6 +25,8 @@ type Driver struct {
 	profile                 driverProfile
 	vision, text            *engine.Session
 	imageOutput, textOutput int
+	imageInput              int
+	emptyImage              engine.Tensor
 	batch                   int
 	tokens                  *gemmaTokenizer
 	canonicalize            bool
@@ -54,20 +56,33 @@ func OpenDriver(spec Spec, modelDir, dependenceDir string, gpu bool, parallelism
 	if err != nil {
 		return nil, err
 	}
-	d := &Driver{profile: p, canonicalize: spec.ID != "siglip2-base"}
+	d := &Driver{profile: p, canonicalize: spec.ID == "siglip2-large"}
 	defer func() {
 		if err != nil {
 			_ = d.Close()
 		}
 	}()
-	d.vision, err = engine.OpenONNX(dependenceDir, filepath.Join(modelDir, p.vision), gpu, parallelism)
+	d.vision, err = engine.OpenONNX(dependenceDir, filepath.Join(modelDir, p.vision), gpu, parallelism, p.disabledOptimizers...)
 	if err != nil {
 		return nil, err
 	}
-	if len(d.vision.Inputs) != 1 {
+	shared := p.vision == p.text
+	if shared {
+		if len(d.vision.Inputs) != 2 {
+			return nil, fmt.Errorf("expected image and text inputs, got %v", d.vision.Inputs)
+		}
+		if d.vision.Inputs[0].Name != "pixel_values" {
+			d.imageInput = 1
+		}
+		ids := d.vision.Inputs[1-d.imageInput]
+		if d.vision.Inputs[d.imageInput].Name != "pixel_values" || ids.Name != "input_ids" || ids.Type != "int64" || len(ids.Shape) != 2 || ids.Shape[1] >= 0 {
+			return nil, fmt.Errorf("expected pixel_values and variable-length int64 input_ids, got %v", d.vision.Inputs)
+		}
+		d.emptyImage = engine.Tensor{Float32: make([]float32, 3*p.size*p.size), Shape: p.imageShape(1)}
+	} else if len(d.vision.Inputs) != 1 {
 		return nil, fmt.Errorf("expected one image input, got %v", d.vision.Inputs)
 	}
-	input := d.vision.Inputs[0]
+	input := d.vision.Inputs[d.imageInput]
 	shape := p.imageShape(1)
 	if input.Type != "float32" || len(input.Shape) != 4 {
 		return nil, fmt.Errorf("unexpected image input %v", input)
@@ -99,12 +114,19 @@ func OpenDriver(spec Spec, modelDir, dependenceDir string, gpu bool, parallelism
 	if err != nil {
 		return nil, err
 	}
-	d.text, err = engine.OpenONNX(dependenceDir, filepath.Join(modelDir, p.text), gpu, parallelism)
-	if err != nil {
-		return nil, err
+	if shared {
+		d.text = d.vision
+	} else {
+		d.text, err = engine.OpenONNX(dependenceDir, filepath.Join(modelDir, p.text), gpu, parallelism)
+		if err != nil {
+			return nil, err
+		}
 	}
 	seenIDs := false
-	for _, port := range d.text.Inputs {
+	for i, port := range d.text.Inputs {
+		if shared && i == d.imageInput {
+			continue
+		}
 		if port.Name != "text" && port.Name != "input_ids" && port.Name != "attention_mask" {
 			return nil, fmt.Errorf("unexpected text input %v", port)
 		}
@@ -154,7 +176,16 @@ func (d *Driver) Images(ctx context.Context, pixels [][]float32) ([]Result, erro
 			data = append(data, row...)
 		}
 	}
-	output, err := d.vision.Run(ctx, []engine.Tensor{{Float32: data, Shape: d.profile.imageShape(n)}})
+	imageTensor := engine.Tensor{Float32: data, Shape: d.profile.imageShape(n)}
+	inputs := []engine.Tensor{imageTensor}
+	if d.vision == d.text {
+		// The joint export has independent batch axes and a dynamic text length.
+		// One EOS token satisfies its unused text branch for the whole image batch.
+		inputs = make([]engine.Tensor, 2)
+		inputs[1-d.imageInput] = engine.Tensor{Int64: []int64{int64(d.tokens.eos)}, Shape: []int64{1, 1}}
+		inputs[d.imageInput] = imageTensor
+	}
+	output, err := d.vision.Run(ctx, inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -215,13 +246,14 @@ func normalize(vec []float32) ([]float32, error) {
 	return out, nil
 }
 
-func (d *Driver) Text(ctx context.Context, text string) ([]float32, error) {
-	if d.text == nil {
-		return nil, errors.New("this model has no text tower")
-	}
+func (d *Driver) textInputs(text string) []engine.Tensor {
 	ids, mask := d.tokens.encode(text, d.canonicalize)
 	input := make([]engine.Tensor, len(d.text.Inputs))
 	for i, port := range d.text.Inputs {
+		if port.Name == "pixel_values" {
+			input[i] = d.emptyImage
+			continue
+		}
 		values := ids
 		if port.Name == "attention_mask" {
 			values = mask
@@ -236,7 +268,14 @@ func (d *Driver) Text(ctx context.Context, text string) ([]float32, error) {
 			}
 		}
 	}
-	output, err := d.text.Run(ctx, input)
+	return input
+}
+
+func (d *Driver) Text(ctx context.Context, text string) ([]float32, error) {
+	if d.text == nil {
+		return nil, errors.New("this model has no text tower")
+	}
+	output, err := d.text.Run(ctx, d.textInputs(text))
 	if err != nil {
 		return nil, err
 	}
@@ -249,6 +288,9 @@ func (d *Driver) Text(ctx context.Context, text string) ([]float32, error) {
 
 func (d *Driver) Close() error {
 	var vision, text error
+	if d.text == d.vision {
+		d.text = nil
+	}
 	if d.vision != nil {
 		vision = d.vision.Close()
 		d.vision = nil

@@ -44,7 +44,7 @@ type Sources struct {
 	RAMInt8   string `toml:"ram-plus-int8" comment:"RAM++ INT8 量化版的根地址。"`
 	PixAI     string `toml:"pixai-tagger-v1" comment:"PixAI ONNX 导出文件的自有仓库地址，默认留空。"`
 	AnimeTIMM string `toml:"animetimm-convformer-s36" comment:"AnimeTIMM 需要授权，请填写自有仓库地址。"`
-	Sig224    string `toml:"siglip2-base-16-224" comment:"SigLIP 2 Base/16-224 的根地址。"`
+	Sig224    string `toml:"siglip2-base-16-224" comment:"SigLIP 2 Base/16-224 FP16 的根地址。"`
 	Sig256    string `toml:"siglip2-base" comment:"SigLIP 2 Base/16-256 的根地址。"`
 	Large     string `toml:"siglip2-large" comment:"SigLIP 2 Large/16-256 的根地址。"`
 }
@@ -57,6 +57,8 @@ func (s Sources) ByID() map[string]string {
 	}
 }
 
+const sig224Source = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4"
+
 func Default(home string) Config {
 	var c Config
 	c.Library.Path = filepath.Join(home, "data")
@@ -66,7 +68,7 @@ func Default(home string) Config {
 	c.Models.Sources = Sources{
 		RAM:     hf + "CannotFindObject/RAM_ONNX/resolve/6c4ca81fb841e359c043c1e8f92f62bf5c3b8c18",
 		RAMInt8: hf + "anakhiu/ram-plus-onnx-int8/resolve/f5226bd4d7667a08fe475b95dcf0be66c86aa4fb",
-		Sig224:  hf + "immich-app/ViT-B-16-SigLIP2__webli/resolve/5f3fc29104ebcf51e9d893af57604badd51a3ea6",
+		Sig224:  sig224Source,
 		Sig256:  hf + "onnx-community/siglip2-base-patch16-256-ONNX/resolve/d1114256522a37ffa257a0a58017348ab0058db2",
 		Large:   hf + "immich-app/ViT-L-16-SigLIP2-256__webli/resolve/edd49fda1295f0b4ad8bb07a3246c66f0bff340c",
 	}
@@ -116,6 +118,10 @@ func Load(home string) (Config, error) {
 			return c, fmt.Errorf("%s:%d:%d: %w", path, line, col, err)
 		}
 		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	// Older generated configs explicitly stored the split FP32 export.
+	if c.Models.Sources.Sig224 == "https://huggingface.co/immich-app/ViT-B-16-SigLIP2__webli/resolve/5f3fc29104ebcf51e9d893af57604badd51a3ea6" {
+		c.Models.Sources.Sig224 = sig224Source
 	}
 	return c, c.validate()
 }

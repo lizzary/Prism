@@ -12,6 +12,7 @@ import (
 
 	"prism/internal/events"
 	"prism/internal/gallery"
+	"prism/internal/indexing/vector"
 	"prism/internal/library"
 	"prism/internal/media"
 	"prism/internal/models"
@@ -147,6 +148,11 @@ func New(ctx context.Context, session *library.Session, g *gallery.Service, m *m
 		pending: make(map[string][3]int), jobs: make(map[string]*plan),
 	}
 	var err error
+	if err = session.Store.Write(ctx, func(tx *sql.Tx) error {
+		return vector.MigrateSigLIP224(ctx, tx)
+	}); err != nil {
+		return nil, fmt.Errorf("migrate SigLIP 224 embeddings: %w", err)
+	}
 	if s.lastAt, err = LastIndexedAt(ctx, session); err != nil {
 		return nil, err
 	}

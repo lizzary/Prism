@@ -165,7 +165,7 @@ func configure(o *ort.SessionOptions, gpu bool, parallelism int) error {
 }
 
 // OpenONNX opens a CPU session or a CUDA session using the packaged provider.
-func OpenONNX(dir, path string, gpu bool, parallelism int) (*Session, error) {
+func OpenONNX(dir, path string, gpu bool, parallelism int, disabledOptimizers ...string) (*Session, error) {
 	onnx.Lock()
 	defer onnx.Unlock()
 	if _, err := probeONNX(dir); err != nil {
@@ -181,6 +181,11 @@ func OpenONNX(dir, path string, gpu bool, parallelism int) (*Session, error) {
 	defer o.Destroy()
 	if err = configure(o, gpu, parallelism); err != nil {
 		return nil, err
+	}
+	if len(disabledOptimizers) > 0 {
+		if err = o.AddSessionConfigEntry("optimization.disable_specified_optimizers", strings.Join(disabledOptimizers, ",")); err != nil {
+			return nil, err
+		}
 	}
 	inputInfo, outputInfo, err := ort.GetInputOutputInfoWithOptions(path, o)
 	if err != nil {

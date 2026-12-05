@@ -76,7 +76,7 @@ func Catalog() []Spec {
 	}
 	models = append(models, gatedSpecs()...)
 	return append(models,
-		Spec{"siglip2-base-16-224", "embedding", "SigLIP 2 Base/16-224", files["siglip2-base-16-224"]},
+		Spec{"siglip2-base-16-224", "embedding", "SigLIP 2 Base/16-224 FP16", files["siglip2-base-16-224"]},
 		Spec{"siglip2-base", "embedding", "SigLIP 2 Base", files["siglip2-base"]},
 		Spec{"siglip2-large", "embedding", "SigLIP 2 Large", files["siglip2-large"]},
 	)

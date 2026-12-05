@@ -35,19 +35,14 @@
   ],
   "siglip2-base-16-224": [
     {
-      "path": "textual/model.onnx",
-      "size": 1129435819,
-      "sha256": "fc9991b415d7d0fac7ed540e875fd08a647c8a1abba99f12542531b004c4b68f"
+      "path": "onnx/model_fp16.onnx",
+      "size": 750910198,
+      "sha256": "f379068a8579f736904b91fd215e52e26c62ae4b25f2b8142f6593259411c0f9"
     },
     {
-      "path": "textual/tokenizer.json",
-      "size": 34362885,
-      "sha256": "220c63d496e0c14e63eb656c91e0215e926202e4c74b1f089e09f1920d779b04"
-    },
-    {
-      "path": "visual/model.onnx",
-      "size": 371674292,
-      "sha256": "fee10c729875dd203d94f396ac3d664e301d39c977ef6d92e7f467a2a716f0b0"
+      "path": "tokenizer.json",
+      "size": 34363039,
+      "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322"
     }
   ],
   "siglip2-base": [

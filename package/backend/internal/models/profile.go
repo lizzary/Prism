@@ -20,6 +20,7 @@ type label struct {
 }
 type driverProfile struct {
 	vision, text, tokenizer string
+	disabledOptimizers      []string
 	size, dimension         int
 	mean, std               [3]float32
 	resize, filter          string
@@ -69,6 +70,10 @@ func profileFor(spec Spec, dir string) (driverProfile, error) {
 		switch spec.ID {
 		case "siglip2-base-16-224":
 			p.size = 224
+			p.vision, p.text, p.tokenizer = "onnx/model_fp16.onnx", "onnx/model_fp16.onnx", "tokenizer.json"
+			p.filter = "bilinear"
+			// ORT 1.26's fusion leaves a dangling cast in this FP16 export.
+			p.disabledOptimizers = []string{"SimplifiedLayerNormFusion"}
 		case "siglip2-base":
 			p.vision, p.text, p.tokenizer = "onnx/vision_model.onnx", "onnx/text_model.onnx", "tokenizer.json"
 			p.filter = "bilinear"

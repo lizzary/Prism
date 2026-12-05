@@ -20,6 +20,25 @@ func Encode(values []float32) []byte {
 	return data
 }
 
+// MigrateSigLIP224 invalidates cached vectors from the old Immich export once
+// per library. Snapshots retain their index records; their content hashes can
+// only be reused after a matching FP16 vector has actually been built.
+func MigrateSigLIP224(ctx context.Context, tx *sql.Tx) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO library_state(key,value) VALUES('embedding.siglip2-base-16-224.fp16','1') ON CONFLICT(key) DO NOTHING`)
+	if err != nil {
+		return err
+	}
+	added, err := result.RowsAffected()
+	if err != nil || added == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM vec_siglip2_base_16_224"); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM embeddings WHERE model_id='siglip2-base-16-224'")
+	return err
+}
+
 // Put runs in the same transaction as the file's successful index record.
 // Identical content in multiple files shares one immutable model result.
 func Put(ctx context.Context, tx *sql.Tx, modelID, hash, builtAt string, values []float32) error {
